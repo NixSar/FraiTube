@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, useTemplateRef } from 'vue'
 import ConfirmClearDialog from '../../components/ConfirmClearDialog.vue'
-import VideoMenu from '../../components/VideoMenu.vue'
+import PageHeaderMenu from '../../components/PageHeaderMenu.vue'
 import type { VideoMenuItem } from '../../components/videoMenu'
 import ChannelAvatar from './ChannelAvatar.vue'
 import { subscriptionsClearWarning } from './clearSubscriptions'
@@ -39,8 +39,8 @@ const clearDialog = useTemplateRef<InstanceType<typeof ConfirmClearDialog>>('cle
 
 /** The header's buttons, in the ⋮ menu that stands in for them on phones. */
 const headerMenuItems = computed<VideoMenuItem[]>(() => [
-  ...(importing.value ? [] : [{ label: 'Import from FreeTube or NewPipe', run: () => void importFile() }]),
-  ...(subscriptions.value.length === 0 ? [] : [{ label: 'Clear subscriptions', run: () => clearDialog.value?.open() }])
+  { label: 'Import from FreeTube or NewPipe', run: () => void importFile(), disabled: importing.value },
+  { label: 'Clear subscriptions', run: () => clearDialog.value?.open(), disabled: subscriptions.value.length === 0 }
 ])
 
 /** Runs only after the warning, once CLEAR was typed. */
@@ -86,12 +86,7 @@ async function remove(channelId: string): Promise<void> {
           Clear subscriptions
         </button>
       </div>
-      <span
-        v-if="headerMenuItems.length > 0"
-        class="header-menu"
-      >
-        <VideoMenu :items="headerMenuItems" />
-      </span>
+      <PageHeaderMenu :items="headerMenuItems" />
     </header>
     <ConfirmClearDialog
       ref="clearDialog"
@@ -179,10 +174,6 @@ async function remove(channelId: string): Promise<void> {
   opacity: 0.6;
 }
 
-.header-menu {
-  display: none;
-}
-
 /* Phones: a smaller title, with the buttons in a ⋮ menu beside it. */
 @media (width < 600px) {
   .header {
@@ -197,16 +188,6 @@ async function remove(channelId: string): Promise<void> {
 
   .actions {
     display: none;
-  }
-
-  .header-menu {
-    display: block;
-  }
-
-  .header-menu :deep(.more) {
-    inline-size: 40px;
-    block-size: 40px;
-    font-size: 1.4rem;
   }
 }
 

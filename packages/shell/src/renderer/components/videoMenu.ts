@@ -2,6 +2,8 @@
 export interface VideoMenuItem {
   label: string
   run: () => void
+  /** Shown greyed out, and cannot be chosen. */
+  disabled?: boolean
 }
 
 /** The watch page of a video; a short's page marks it as a short. */

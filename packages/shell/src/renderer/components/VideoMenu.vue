@@ -15,7 +15,7 @@ const menu = useTemplateRef<HTMLDivElement>('menu')
 function show(point: { x: number; y: number }): void {
   position.value = videoMenuPosition(point, props.items.length, { width: window.innerWidth, height: window.innerHeight })
   addCloseListeners()
-  void nextTick(() => menu.value?.querySelector('button')?.focus())
+  void nextTick(() => menu.value?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus())
 }
 
 /** Opens the menu where the card was right-clicked or long-pressed. */
@@ -113,6 +113,7 @@ defineExpose({ openAt })
         :key="item.label"
         type="button"
         role="menuitem"
+        :disabled="item.disabled"
         @click="choose(item)"
       >
         {{ item.label }}
@@ -170,9 +171,14 @@ defineExpose({ openAt })
   cursor: pointer;
 }
 
-.menu button:hover,
+.menu button:not(:disabled):hover,
 .menu button:focus-visible {
   background: var(--color-hover);
   outline: none;
+}
+
+.menu button:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 </style>
