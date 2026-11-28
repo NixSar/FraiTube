@@ -35,7 +35,7 @@ case "${1:-}" in
       --ks-key-alias "${FRAITUBE_KEY_ALIAS:?FRAITUBE_KEY_ALIAS is not set}" \
       --key-pass env:FRAITUBE_KEY_PASSWORD \
       --out "$signed" "$unsigned"
-    "$apksigner" verify "$signed"
+    "$apksigner" verify --print-certs "$signed"
     echo "$signed"
     ;;
   *)

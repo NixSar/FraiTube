@@ -1,0 +1,21 @@
+FraiTube is an app for watching YouTube videos without a Google account. Your subscriptions, history, favorites and watch positions live on your own devices and stay in sync between your phone and your computers.
+
+<b>Pause a video on your computer and pick it up at the same second on your phone.</b> Subscribe to a channel on one device and find its new videos on all of them.
+
+Sync goes through a place you choose: a folder that another app keeps in sync, or a WebDAV address such as a Nextcloud account or a home server. FraiTube syncs when it starts, every 5 to 60 minutes while it is open, when you leave it, or manually.
+
+<b>No account, no sign-up and no FraiTube server.</b> Your data goes only to the place you chose.
+
+<ul>
+<li>Search for videos and channels, with suggestions as you type</li>
+<li>Subscriptions with a New videos feed, and imports from FreeTube and NewPipe</li>
+<li>SponsorBlock, to skip or mute sponsored parts</li>
+<li>Chapters, subtitles and frame previews on the timeline</li>
+<li>Full screen, picture-in-picture and playback with the screen off</li>
+<li>YouTube links from other apps open in FraiTube</li>
+<li>Backups as one zip file</li>
+</ul>
+
+FraiTube is also available for Windows and Linux.
+
+FraiTube is not affiliated with, endorsed by or sponsored by YouTube or Google.
