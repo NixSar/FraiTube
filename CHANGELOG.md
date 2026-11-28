@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.0.1 - 2026-11-29
+
+- Sync now shows that a sync is running, and an earlier error message goes away as soon as the next sync starts.
+- On phones, New videos, History and Subscriptions have smaller headers, and the import and clear buttons of History and Subscriptions are in a ⋮ menu.
+
 ## 1.0.0 - 2026-11-28
 
 - Backups are zip files. A 7z backup made by version 0.9.10 or older is restored with version 0.9.10; make a new backup after updating.
