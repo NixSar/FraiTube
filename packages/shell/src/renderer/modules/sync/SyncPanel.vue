@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { timeAgo } from '@fraitube/subscriptions'
 import { isSyncMode, SyncSettingKey, type SyncStatus } from '../../../shared/syncSettings'
 import { setSetting, settings } from '../../settings'
+import BusySpinner from '../../components/BusySpinner.vue'
 
 const status = ref<SyncStatus>()
 const error = ref('')
@@ -258,10 +259,13 @@ window.fraitube.getSyncStatus().then((result) => {
     <div class="buttons">
       <button
         type="button"
+        class="sync-now"
+        :class="{ syncing: status?.running }"
         :disabled="!status || mode === 'off' || status.running"
         @click="syncNow"
       >
-        Sync now
+        <BusySpinner v-if="status?.running" />
+        {{ status?.running ? 'Syncing' : 'Sync now' }}
       </button>
     </div>
     <dl
@@ -352,10 +356,26 @@ button {
   white-space: nowrap;
 }
 
+.sync-now {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sync-now .busy-spinner {
+  inline-size: 1em;
+  block-size: 1em;
+}
+
 button:disabled,
 select:disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+/* The button stays fully visible while it shows that a sync is running. */
+.sync-now.syncing:disabled {
+  opacity: 1;
 }
 
 .status {

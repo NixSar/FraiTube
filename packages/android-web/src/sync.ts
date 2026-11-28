@@ -99,6 +99,8 @@ export function createSyncService(options: SyncServiceOptions): SyncService {
     running ??= (async () => {
       lastAttemptAt = now()
       status.running = true
+      // The message of the last sync goes as soon as a new one starts, so an error already fixed is not shown again.
+      status.lastError = undefined
       options.announceStatus(currentStatus())
       try {
         const result = await syncOnce()

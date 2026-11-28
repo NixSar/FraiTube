@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { ref, useTemplateRef } from 'vue'
+import { computed, ref, useTemplateRef } from 'vue'
 import ConfirmClearDialog from '../../components/ConfirmClearDialog.vue'
+import VideoMenu from '../../components/VideoMenu.vue'
+import type { VideoMenuItem } from '../../components/videoMenu'
 import ChannelAvatar from './ChannelAvatar.vue'
 import { subscriptionsClearWarning } from './clearSubscriptions'
 import { unsubscribe, useSubscriptions } from './store'
@@ -34,6 +36,12 @@ async function importFile(): Promise<void> {
 }
 
 const clearDialog = useTemplateRef<InstanceType<typeof ConfirmClearDialog>>('clearDialog')
+
+/** The header's buttons, in the ⋮ menu that stands in for them on phones. */
+const headerMenuItems = computed<VideoMenuItem[]>(() => [
+  ...(importing.value ? [] : [{ label: 'Import from FreeTube or NewPipe', run: () => void importFile() }]),
+  ...(subscriptions.value.length === 0 ? [] : [{ label: 'Clear subscriptions', run: () => clearDialog.value?.open() }])
+])
 
 /** Runs only after the warning, once CLEAR was typed. */
 async function clearAll(): Promise<void> {
@@ -78,6 +86,12 @@ async function remove(channelId: string): Promise<void> {
           Clear subscriptions
         </button>
       </div>
+      <span
+        v-if="headerMenuItems.length > 0"
+        class="header-menu"
+      >
+        <VideoMenu :items="headerMenuItems" />
+      </span>
     </header>
     <ConfirmClearDialog
       ref="clearDialog"
@@ -163,6 +177,37 @@ async function remove(channelId: string): Promise<void> {
 
 .action:disabled {
   opacity: 0.6;
+}
+
+.header-menu {
+  display: none;
+}
+
+/* Phones: a smaller title, with the buttons in a ⋮ menu beside it. */
+@media (width < 600px) {
+  .header {
+    flex-wrap: nowrap;
+    margin-block: 16px 12px;
+  }
+
+  .header h1 {
+    margin: 0;
+    font-size: 1.5rem;
+  }
+
+  .actions {
+    display: none;
+  }
+
+  .header-menu {
+    display: block;
+  }
+
+  .header-menu :deep(.more) {
+    inline-size: 40px;
+    block-size: 40px;
+    font-size: 1.4rem;
+  }
 }
 
 .list {

@@ -7,7 +7,8 @@ import { settings } from '../../settings'
 import { usePaging } from '../../components/paging'
 import VideoCard from '../../components/VideoCard.vue'
 import VideoGrid from '../../components/VideoGrid.vue'
-import { playInNewWindowItem } from '../../components/videoMenu'
+import { playInNewWindowItem, type VideoMenuItem } from '../../components/videoMenu'
+import VideoMenu from '../../components/VideoMenu.vue'
 import ConfirmClearDialog from '../../components/ConfirmClearDialog.vue'
 import { historyClearWarning, historyEmptyText } from './clearHistory'
 import { useFavoriteMenuItem } from '../favorites/store'
@@ -75,6 +76,12 @@ async function importFile(): Promise<void> {
   }
 }
 
+/** The header's buttons, in the ⋮ menu that stands in for them on phones. */
+const headerMenuItems = computed<VideoMenuItem[]>(() => [
+  ...(importing.value ? [] : [{ label: 'Import from FreeTube or NewPipe', run: () => void importFile() }]),
+  ...(entries.value.length === 0 ? [] : [{ label: 'Clear history', run: () => clearDialog.value?.open() }])
+])
+
 // The list follows changes made in any window, and the "ago" texts stay current.
 const stopListening = window.fraitube.onHistoryChanged(() => {
   void reload()
@@ -118,6 +125,12 @@ void reload()
       >
         Clear history
       </button>
+      <span
+        v-if="headerMenuItems.length > 0"
+        class="header-menu"
+      >
+        <VideoMenu :items="headerMenuItems" />
+      </span>
     </header>
     <ConfirmClearDialog
       ref="clearDialog"
@@ -193,6 +206,37 @@ void reload()
 
 .header h1 {
   flex: 1;
+}
+
+.header-menu {
+  display: none;
+}
+
+/* Phones: a smaller title, with the buttons in a ⋮ menu beside it. */
+@media (width < 600px) {
+  .header {
+    flex-wrap: nowrap;
+    margin-block: 16px 12px;
+  }
+
+  .header h1 {
+    margin: 0;
+    font-size: 1.5rem;
+  }
+
+  .header .action {
+    display: none;
+  }
+
+  .header-menu {
+    display: block;
+  }
+
+  .header-menu :deep(.more) {
+    inline-size: 40px;
+    block-size: 40px;
+    font-size: 1.4rem;
+  }
 }
 
 .action {

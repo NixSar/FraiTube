@@ -163,7 +163,7 @@ onBeforeUnmount(() => {
       <h1>New videos</h1>
       <span
         v-if="feed && !loading"
-        class="meta"
+        class="meta updated"
       >Updated {{ timeAgo(feed.updatedAt, now) }}</span>
       <button
         type="button"
@@ -275,6 +275,31 @@ onBeforeUnmount(() => {
 
 .header h1 {
   flex: 1;
+}
+
+/* Phones: a smaller title with the update time under it, and Refresh beside them. */
+@media (width < 600px) {
+  .header {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    gap: 2px 12px;
+    margin-block: 16px 12px;
+  }
+
+  .header h1 {
+    grid-area: 1 / 1;
+    margin: 0;
+    font-size: 1.5rem;
+  }
+
+  .header .updated {
+    grid-area: 2 / 1;
+  }
+
+  .header .action {
+    grid-area: 1 / 2 / span 2;
+    align-self: center;
+  }
 }
 
 .action {
