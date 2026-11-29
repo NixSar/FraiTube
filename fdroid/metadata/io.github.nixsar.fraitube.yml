@@ -36,20 +36,27 @@ Builds:
       - rustup@1.29.3
       - rolldown@v1.2.19
     prebuild:
-      - v=$(node -p "require('$$rolldown$$/packages/rolldown/package.json').version") && ! grep "^  rolldown@" ../../pnpm-lock.yaml | grep -v "^  rolldown@$v[:(]" || { echo "pnpm-lock.yaml has another rolldown than the rolldown srclib, $v" >&2; exit 1; }
-      - $$rustup$$/rustup-init.sh -y --profile minimal --default-toolchain $(sed -n 's/^channel = "\(.*\)"$/\1/p' $$rolldown$$/rust-toolchain.toml)
-      - source $HOME/.cargo/env
-      - cargo build --locked --release --manifest-path $$rolldown$$/Cargo.toml -p rolldown_binding
-      - cp $$rolldown$$/target/release/librolldown_binding.so $$rolldown$$/rolldown-binding.node
+      - v=$(node -p "require('$$rolldown$$/packages/rolldown/package.json').version")
+        && ! grep "^  rolldown@" ../../pnpm-lock.yaml | grep -v "^  rolldown@$v[:(]"
+        || { echo "pnpm-lock.yaml has another rolldown than the rolldown srclib, $v"
+        >&2; exit 1; }
+      - $$rustup$$/rustup-init.sh -y --profile minimal --default-toolchain $(sed -n
+        's/^channel = "\(.*\)"$/\1/p' $$rolldown$$/rust-toolchain.toml)
       - pnpm --dir ../.. install --frozen-lockfile --ignore-scripts --store-dir $HOME/.pnpm-store
       - rm -rf ../../node_modules/.pnpm/@rolldown+binding-linux-x64-gnu@*
       - rm -rf ../../node_modules/.pnpm/lightningcss-linux-x64-gnu@*
       - rm -rf ../../node_modules/.pnpm/@electron-internal+extract-zip@*
       - rm -rf ../../node_modules/.pnpm/electron-winstaller@*
       - rm -rf ../../node_modules/.pnpm/@electron+windows-sign@*
-      - rm -f ../../node_modules/.pnpm/confbox@*/node_modules/confbox/dist/THIRD-PARTY-LICENSES.md.gz
-    build: NAPI_RS_NATIVE_LIBRARY_PATH=$$rolldown$$/rolldown-binding.node pnpm --dir
-      ../.. --filter @fraitube/android-web build
+      - rm -f 
+        ../../node_modules/.pnpm/confbox@*/node_modules/confbox/dist/THIRD-PARTY-LICENSES.md.gz
+    build:
+      - source $HOME/.cargo/env
+      - cargo build --locked --release --manifest-path $$rolldown$$/Cargo.toml -p
+        rolldown_binding
+      - cp $$rolldown$$/target/release/librolldown_binding.so $$rolldown$$/rolldown-binding.node
+      - NAPI_RS_NATIVE_LIBRARY_PATH=$$rolldown$$/rolldown-binding.node pnpm --dir
+        ../.. --filter @fraitube/android-web build
 
 AllowedAPKSigningKeys: cc9febbc381474d859c74a3bd84645f7e306f282ef5e51dd83feaa79114c210f
 
