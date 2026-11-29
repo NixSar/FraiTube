@@ -1,0 +1,60 @@
+AntiFeatures:
+  NonFreeNet:
+    en-US: Plays videos from YouTube.
+Categories:
+  - Internet
+  - Multimedia
+License: AGPL-3.0-or-later
+AuthorName: NixSar
+SourceCode: https://github.com/NixSar/FraiTube
+IssueTracker: https://github.com/NixSar/FraiTube/issues
+Changelog: https://github.com/NixSar/FraiTube/blob/HEAD/CHANGELOG.md
+
+AutoName: FraiTube
+
+RepoType: git
+Repo: https://github.com/NixSar/FraiTube.git
+Binaries: https://github.com/NixSar/FraiTube/releases/download/v%v/FraiTube-%v.apk
+
+Builds:
+  - versionName: 1.0.1
+    versionCode: 1000001
+    commit: c29f5b5524dc2b5a8e3b2d5182c37a44ef04a1d7
+    subdir: android/app
+    sudo:
+      - apt-get update
+      - apt-get install -y build-essential cmake
+      - curl -Lo node.tar.xz https://nodejs.org/dist/v26.13.1/node-v26.13.1-linux-x64.tar.xz
+      - echo '5c063e46bab0fbc1c17cc445d7ff129cbdcd0471be6ed83b6ab864f8143bc864  node.tar.xz'
+        | sha256sum -c -
+      - tar xJf node.tar.xz --strip-components=1 -C /usr/local
+      - rm node.tar.xz
+      - npm install --global --omit=optional pnpm@12.21.0
+    gradle:
+      - yes
+    srclibs:
+      - rustup@1.29.3
+      - rolldown@v1.2.19
+    prebuild:
+      - v=$(node -p "require('$$rolldown$$/packages/rolldown/package.json').version") && ! grep "^  rolldown@" ../../pnpm-lock.yaml | grep -v "^  rolldown@$v[:(]" || { echo "pnpm-lock.yaml has another rolldown than the rolldown srclib, $v" >&2; exit 1; }
+      - $$rustup$$/rustup-init.sh -y --profile minimal --default-toolchain $(sed -n 's/^channel = "\(.*\)"$/\1/p' $$rolldown$$/rust-toolchain.toml)
+      - source $HOME/.cargo/env
+      - cargo build --locked --release --manifest-path $$rolldown$$/Cargo.toml -p rolldown_binding
+      - cp $$rolldown$$/target/release/librolldown_binding.so $$rolldown$$/rolldown-binding.node
+      - pnpm --dir ../.. install --frozen-lockfile --ignore-scripts --store-dir $HOME/.pnpm-store
+      - rm -rf ../../node_modules/.pnpm/@rolldown+binding-linux-x64-gnu@*
+      - rm -rf ../../node_modules/.pnpm/lightningcss-linux-x64-gnu@*
+      - rm -rf ../../node_modules/.pnpm/@electron-internal+extract-zip@*
+      - rm -rf ../../node_modules/.pnpm/electron-winstaller@*
+      - rm -rf ../../node_modules/.pnpm/@electron+windows-sign@*
+      - rm -f ../../node_modules/.pnpm/confbox@*/node_modules/confbox/dist/THIRD-PARTY-LICENSES.md.gz
+    build: NAPI_RS_NATIVE_LIBRARY_PATH=$$rolldown$$/rolldown-binding.node pnpm --dir
+      ../.. --filter @fraitube/android-web build
+
+AllowedAPKSigningKeys: cc9febbc381474d859c74a3bd84645f7e306f282ef5e51dd83feaa79114c210f
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9.]+$
+UpdateCheckData: package.json|"androidVersionCode":\s*(\d+)|package.json|"version":\s*"([^"]+)"
+CurrentVersion: 1.0.1
+CurrentVersionCode: 1000001

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Builds the Android release app. GitHub Actions and F-Droid both run it, so their builds are the same.
+# Builds the Android release app. GitHub Actions runs it, and F-Droid's recipe runs the same pnpm and
+# Gradle steps, so their builds are the same.
 #
 #   scripts/android-release.sh install   installs the packages without their install scripts, so Electron is not downloaded
 #   scripts/android-release.sh build     builds the pages and the unsigned release app
