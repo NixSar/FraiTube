@@ -93,8 +93,8 @@ function close(): void {
  * this window, unless the video is on its way back to its watch page.
  */
 function onEnded(): void {
-  const next = videoAfterEnd(settings[PlayerSettingKey.playNext], playback.value?.nextVideoId)
-  if (next && !returning.value) {
+  const next = videoAfterEnd(settings[PlayerSettingKey.playNext], playback.value?.nextVideoId, returning.value)
+  if (next) {
     void router.replace({ name: 'pip', params: { videoId: next } })
   }
 }

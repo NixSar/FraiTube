@@ -24,6 +24,8 @@ import {
 import { usePastSearches } from './modules/searchHistory/store'
 import { createSuggester } from './searchSuggestions'
 import { searchMemory, searchRuns } from './modules/search/searchMemory'
+import { details } from './modules/watch/nowPlaying'
+import { upNextButtonShown } from './modules/watch/upNext'
 
 const props = defineProps<{
   nav: NavItem[]
@@ -87,8 +89,8 @@ function toggleNav(): void {
   setSetting(SettingKey.navCollapsed, !navCollapsed.value).catch(() => undefined)
 }
 
-/** The watch page's "Perhaps this next?" section, hidden and shown with the button at the end of the top bar. */
-const onWatchPage = computed(() => route.name === 'watch')
+/** The watch page's "Perhaps This Next" section, hidden and shown with the button at the end of the top bar. */
+const upNextButton = computed(() => upNextButtonShown(route.name === 'watch', details.value?.upNext.length ?? 0))
 const upNextHidden = computed(() => settings[SettingKey.upNextHidden] === true)
 
 function toggleUpNext(): void {
@@ -430,7 +432,7 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
           >&#10697;</span>
         </button>
         <button
-          v-if="onWatchPage"
+          v-if="upNextButton"
           type="button"
           class="history-button up-next-toggle"
           :aria-label="upNextHidden ? 'Show Perhaps This Next' : 'Hide Perhaps This Next'"
@@ -725,9 +727,11 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
 
 .content {
   grid-area: content;
+  --content-padding: 16px;
+
   min-inline-size: 0;
   overflow-y: auto;
-  padding: 16px;
+  padding: var(--content-padding);
 }
 
 .top-end {
@@ -871,7 +875,7 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
   }
 
   .content {
-    padding: 8px;
+    --content-padding: 8px;
   }
 }
 </style>

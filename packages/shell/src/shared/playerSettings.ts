@@ -154,10 +154,11 @@ export const playerSettings: SettingsSection = {
 
 /**
  * The video that starts when one ends, for a saved "play next" value: YouTube's next video when
- * YouTube names one, unless the setting is turned off.
+ * YouTube names one, unless the setting is turned off. None while the ended video is moving to or
+ * from the PiP window.
  */
-export function videoAfterEnd(playNext: unknown, nextVideoId: string | undefined): string | undefined {
-  return playNext !== false ? nextVideoId : undefined
+export function videoAfterEnd(playNext: unknown, nextVideoId: string | undefined, moving: boolean): string | undefined {
+  return playNext !== false && !moving ? nextVideoId : undefined
 }
 
 /** The default quality a saved setting value names; 1080p for a value that is not one of the choices. */

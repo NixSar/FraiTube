@@ -83,8 +83,8 @@ export const shellSettings: SettingsSection = {
     { key: SettingKey.dismissedUpdate, label: 'Dismissed update', type: 'text', maxLength: 40, default: '', local: true, hidden: true },
     // Set with the button before the Back arrow: the side column shows its icons alone.
     { key: SettingKey.navCollapsed, label: 'Side column collapsed', type: 'boolean', default: false, local: true, hidden: true },
-    // Set with the button at the end of the top bar: the watch page shows no "Perhaps this next?" section.
-    { key: SettingKey.upNextHidden, label: 'Perhaps this next? hidden', type: 'boolean', default: false, local: true, hidden: true },
+    // Set with the button at the end of the top bar: the watch page shows no "Perhaps This Next" section.
+    { key: SettingKey.upNextHidden, label: 'Perhaps This Next hidden', type: 'boolean', default: false, local: true, hidden: true },
     {
       key: SettingKey.windowBounds,
       label: 'Window size and position',

@@ -21,13 +21,17 @@ describe('play next setting', () => {
   })
 
   it('starts the next video when one ends unless it is turned off', () => {
-    expect(videoAfterEnd(true, 'UNg5CAfpDPE')).toBe('UNg5CAfpDPE')
-    expect(videoAfterEnd(undefined, 'UNg5CAfpDPE')).toBe('UNg5CAfpDPE')
-    expect(videoAfterEnd(false, 'UNg5CAfpDPE')).toBeUndefined()
+    expect(videoAfterEnd(true, 'UNg5CAfpDPE', false)).toBe('UNg5CAfpDPE')
+    expect(videoAfterEnd(undefined, 'UNg5CAfpDPE', false)).toBe('UNg5CAfpDPE')
+    expect(videoAfterEnd(false, 'UNg5CAfpDPE', false)).toBeUndefined()
   })
 
   it('starts nothing when YouTube names no next video', () => {
-    expect(videoAfterEnd(true, undefined)).toBeUndefined()
+    expect(videoAfterEnd(true, undefined, false)).toBeUndefined()
+  })
+
+  it('starts nothing while the ended video is moving to or from the PiP window', () => {
+    expect(videoAfterEnd(true, 'UNg5CAfpDPE', true)).toBeUndefined()
   })
 })
 

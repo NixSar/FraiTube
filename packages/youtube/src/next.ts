@@ -40,7 +40,8 @@ export function readUpNext(data: unknown): VideoResult[] {
     // Cards in a shape the reader does not know give no list.
     return []
   }
-  const place = videos.findIndex((video) => video.id === readNext(data))
+  const nextVideoId = readNext(data)
+  const place = videos.findIndex((video) => video.id === nextVideoId)
   const next = videos[place]
   return next && place > 0 ? [next, ...videos.slice(0, place), ...videos.slice(place + 1)] : videos
 }

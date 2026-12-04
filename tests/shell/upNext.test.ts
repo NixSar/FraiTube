@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { UP_NEXT_BESIDE_QUERY, upNextPlace } from '../../packages/shell/src/renderer/modules/watch/upNext'
+import { UP_NEXT_BESIDE_QUERY, upNextButtonShown, upNextPlace } from '../../packages/shell/src/renderer/modules/watch/upNext'
 import { SettingKey, shellSettings } from '../../packages/shell/src/shared/settings'
 
 describe('upNextPlace', () => {
@@ -19,6 +19,20 @@ describe('upNextPlace', () => {
 
   it('has room beside the video from 1100 pixels of window width', () => {
     expect(UP_NEXT_BESIDE_QUERY).toBe('(width >= 1100px)')
+  })
+})
+
+describe('upNextButtonShown', () => {
+  it('shows the button on a watch page whose video has cards for the section', () => {
+    expect(upNextButtonShown(true, 20)).toBe(true)
+  })
+
+  it('shows no button while the video has no cards', () => {
+    expect(upNextButtonShown(true, 0)).toBe(false)
+  })
+
+  it('shows no button on other pages', () => {
+    expect(upNextButtonShown(false, 20)).toBe(false)
   })
 })
 

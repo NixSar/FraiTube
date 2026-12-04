@@ -20,7 +20,7 @@ const router = useRouter()
 const playerSlot = useTemplateRef<HTMLDivElement>('playerSlot')
 const currentChapter = computed(() => chapterIndexAt(details.value?.chapters ?? [], controls.value?.currentTime ?? 0))
 
-/** True while the window is wide enough for the "Perhaps this next?" section beside the video. */
+/** True while the window is wide enough for the "Perhaps This Next" section beside the video. */
 const besideQuery = window.matchMedia(UP_NEXT_BESIDE_QUERY)
 const roomBeside = ref(besideQuery.matches)
 
@@ -30,7 +30,7 @@ function onBesideChange(event: MediaQueryListEvent): void {
 
 besideQuery.addEventListener('change', onBesideChange)
 
-/** Where the "Perhaps this next?" section shows: beside the video, under the chapters, or not at all. */
+/** Where the "Perhaps This Next" section shows: beside the video, under the chapters, or not at all. */
 const upNextAt = computed(() =>
   upNextPlace(details.value?.upNext.length ?? 0, settings[SettingKey.upNextHidden] === true, roomBeside.value))
 
@@ -167,14 +167,14 @@ onBeforeUnmount(() => {
   align-items: start;
   justify-content: space-between;
   max-inline-size: none;
-  margin-inline-end: -12px;
+  margin-inline-end: calc(4px - var(--content-padding, 16px));
 }
 
 /* The section stays in view while the page scrolls, as tall as the part that scrolls, and its list scrolls on its own. */
 .beside {
   position: sticky;
   inset-block-start: 0;
-  max-block-size: calc(var(--content-height, 100vh) - 32px);
+  max-block-size: calc(var(--content-height, 100vh) - 2 * var(--content-padding, 16px));
 }
 
 .stage {

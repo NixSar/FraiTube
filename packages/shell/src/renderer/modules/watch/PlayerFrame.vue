@@ -65,8 +65,8 @@ function toPip(): void {
  * video opens at once as a new page, so Back returns to this one.
  */
 function onEnded(): void {
-  const next = videoAfterEnd(settings[PlayerSettingKey.playNext], playback.value?.nextVideoId)
-  if (next && !offPage.value) {
+  const next = videoAfterEnd(settings[PlayerSettingKey.playNext], playback.value?.nextVideoId, offPage.value)
+  if (next) {
     void router.push({ name: 'watch', params: { videoId: next } })
   }
 }
