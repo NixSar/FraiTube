@@ -58,6 +58,13 @@ html.fraitube-android .history-button {
   min-block-size: 44px;
 }
 
+/* A touch screen keeps the hover look on the last button touched, so the top bar's buttons do not take it. */
+@media (hover: none) {
+  html.fraitube-android .top-bar .history-button:hover {
+    background: transparent;
+  }
+}
+
 /* On a narrow screen the search box takes the room of the app's name. */
 @media (width < 600px) {
   html.fraitube-android .app-name {
