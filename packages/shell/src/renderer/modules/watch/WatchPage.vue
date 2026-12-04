@@ -1,13 +1,17 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { chapterIndexAt } from '@fraitube/player'
 import AboutSection from './AboutSection.vue'
 import ChapterList from './ChapterList.vue'
 import CommentsSection from './CommentsSection.vue'
+import UpNextList from './UpNextList.vue'
 import WatchActions from './WatchActions.vue'
 import { startSecondsFrom, subtitlesFrom, withoutStart } from '../../../shared/pip'
+import { SettingKey } from '../../../shared/settings'
+import { settings } from '../../settings'
 import { controls, details, loadingVideo, markShort, openVideo, pageSlot, playback, playbackError } from './nowPlaying'
+import { UP_NEXT_BESIDE_QUERY, upNextPlace } from './upNext'
 import { VIDEO_DETAILS_STATUS } from './playerStatus'
 import WaitingMessage from '../../components/WaitingMessage.vue'
 
@@ -15,6 +19,20 @@ const route = useRoute()
 const router = useRouter()
 const playerSlot = useTemplateRef<HTMLDivElement>('playerSlot')
 const currentChapter = computed(() => chapterIndexAt(details.value?.chapters ?? [], controls.value?.currentTime ?? 0))
+
+/** True while the window is wide enough for the "Perhaps this next?" section beside the video. */
+const besideQuery = window.matchMedia(UP_NEXT_BESIDE_QUERY)
+const roomBeside = ref(besideQuery.matches)
+
+function onBesideChange(event: MediaQueryListEvent): void {
+  roomBeside.value = event.matches
+}
+
+besideQuery.addEventListener('change', onBesideChange)
+
+/** Where the "Perhaps this next?" section shows: beside the video, under the chapters, or not at all. */
+const upNextAt = computed(() =>
+  upNextPlace(details.value?.upNext.length ?? 0, settings[SettingKey.upNextHidden] === true, roomBeside.value))
 
 function seekTo(seconds: number): void {
   controls.value?.seekTo(seconds)
@@ -59,55 +77,72 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   pageSlot.value = undefined
+  besideQuery.removeEventListener('change', onBesideChange)
 })
 </script>
 
 <template>
-  <div class="watch">
-    <div class="stage">
-      <div
-        ref="playerSlot"
-        class="slot"
-      />
+  <div
+    class="watch"
+    :class="{ 'two-columns': upNextAt === 'beside' }"
+  >
+    <div class="main">
+      <div class="stage">
+        <div
+          ref="playerSlot"
+          class="slot"
+        />
+        <p
+          v-if="!playback && loadingVideo"
+          class="message"
+        >
+          <WaitingMessage :text="VIDEO_DETAILS_STATUS" />
+        </p>
+      </div>
       <p
-        v-if="!playback && loadingVideo"
-        class="message"
+        v-if="playbackError"
+        class="error"
       >
-        <WaitingMessage :text="VIDEO_DETAILS_STATUS" />
+        {{ playbackError }}
       </p>
+      <template v-if="details">
+        <h1>{{ details.title }}</h1>
+        <AboutSection
+          :key="details.videoId"
+          :about="details.about"
+          :channel-id="details.channelId"
+          :channel-name="details.author"
+          @seek="seekTo"
+        >
+          <template #actions>
+            <WatchActions :video-id="details.videoId" />
+          </template>
+        </AboutSection>
+        <ChapterList
+          v-if="details.chapters.length > 0"
+          :chapters="details.chapters"
+          :current="currentChapter"
+          :storyboard="details.storyboard"
+          @seek="seekTo"
+        />
+        <UpNextList
+          v-if="upNextAt === 'below'"
+          :key="details.videoId"
+          :videos="details.upNext"
+        />
+        <CommentsSection
+          :key="details.videoId"
+          :video-id="details.videoId"
+          @seek="seekTo"
+        />
+      </template>
     </div>
-    <p
-      v-if="playbackError"
-      class="error"
-    >
-      {{ playbackError }}
-    </p>
-    <template v-if="details">
-      <h1>{{ details.title }}</h1>
-      <AboutSection
-        :key="details.videoId"
-        :about="details.about"
-        :channel-id="details.channelId"
-        :channel-name="details.author"
-        @seek="seekTo"
-      >
-        <template #actions>
-          <WatchActions :video-id="details.videoId" />
-        </template>
-      </AboutSection>
-      <ChapterList
-        v-if="details.chapters.length > 0"
-        :chapters="details.chapters"
-        :current="currentChapter"
-        :storyboard="details.storyboard"
-        @seek="seekTo"
-      />
-      <CommentsSection
-        :key="details.videoId"
-        :video-id="details.videoId"
-        @seek="seekTo"
-      />
-    </template>
+    <UpNextList
+      v-if="details && upNextAt === 'beside'"
+      :key="details.videoId"
+      class="beside"
+      :videos="details.upNext"
+    />
   </div>
 </template>
 
@@ -115,6 +150,31 @@ onBeforeUnmount(() => {
 .watch {
   max-inline-size: 1280px;
   min-inline-size: 0;
+}
+
+.main {
+  min-inline-size: 0;
+}
+
+/*
+ * The video and what is under it on the left, the "Perhaps This Next" section at the right edge.
+ * The page reaches into its edge space there, so the section's scroll bar sits close to the page's.
+ */
+.watch.two-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1280px) 252px;
+  gap: 20px;
+  align-items: start;
+  justify-content: space-between;
+  max-inline-size: none;
+  margin-inline-end: -12px;
+}
+
+/* The section stays in view while the page scrolls, as tall as the part that scrolls, and its list scrolls on its own. */
+.beside {
+  position: sticky;
+  inset-block-start: 0;
+  max-block-size: calc(var(--content-height, 100vh) - 32px);
 }
 
 .stage {

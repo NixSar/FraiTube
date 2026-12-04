@@ -66,8 +66,9 @@ const props = defineProps<{
  * `waitForHandOver` loads the video paused at its start and buffers it; `readyToTakeOver` then
  * says it can carry on from the other player, which `takeOver` does.
  * `startSubtitles` is the subtitle track a moved video brings, empty for off.
+ * `ended`: the video played to its end.
  */
-const emit = defineEmits<{ pip: []; readyToTakeOver: [] }>()
+const emit = defineEmits<{ pip: []; readyToTakeOver: []; ended: [] }>()
 
 /** Auto quality never goes below this height, even in a small window. */
 const MIN_AUTO_HEIGHT = 360
@@ -324,6 +325,12 @@ function savePosition(): void {
     return
   }
   window.fraitube.saveHistoryPosition(trackedVideoId, positionToSave(element.currentTime, element.ended, trackedDuration))
+}
+
+/** The video played to its end: its position is saved as watched, and the frame or the PiP window is told. */
+function onEnded(): void {
+  savePosition()
+  emit('ended')
 }
 
 /** A live stream keeps no position, so its playing time is never saved. */
@@ -1202,7 +1209,7 @@ onBeforeUnmount(() => {
       @dblclick="compact || toggleFullscreen()"
       @play="paused = false; showControls()"
       @pause="onPause"
-      @ended="savePosition"
+      @ended="onEnded"
       @waiting="buffering = true"
       @playing="onPlaying"
       @canplay="buffering = false"

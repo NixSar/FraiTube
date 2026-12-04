@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PlayerSettingKey, playerSettings } from '../../packages/shell/src/shared/playerSettings'
+import { PlayerSettingKey, playerSettings, videoAfterEnd } from '../../packages/shell/src/shared/playerSettings'
 
 describe('PiP setting', () => {
   it('moves the video to PiP when leaving its page unless turned off, under Playback', () => {
@@ -8,6 +8,26 @@ describe('PiP setting', () => {
       group: 'Playback',
       default: true
     })
+  })
+})
+
+describe('play next setting', () => {
+  it('is on until turned off, under Playback', () => {
+    expect(playerSettings.settings.find((setting) => setting.key === PlayerSettingKey.playNext)).toMatchObject({
+      type: 'boolean',
+      group: 'Playback',
+      default: true
+    })
+  })
+
+  it('starts the next video when one ends unless it is turned off', () => {
+    expect(videoAfterEnd(true, 'UNg5CAfpDPE')).toBe('UNg5CAfpDPE')
+    expect(videoAfterEnd(undefined, 'UNg5CAfpDPE')).toBe('UNg5CAfpDPE')
+    expect(videoAfterEnd(false, 'UNg5CAfpDPE')).toBeUndefined()
+  })
+
+  it('starts nothing when YouTube names no next video', () => {
+    expect(videoAfterEnd(true, undefined)).toBeUndefined()
   })
 })
 

@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import type { VideoPlayback } from '@fraitube/youtube/types'
 import { startSecondsFrom, subtitlesFrom } from '../../../shared/pip'
+import { PlayerSettingKey, videoAfterEnd } from '../../../shared/playerSettings'
+import { settings } from '../../settings'
 import WaitingMessage from '../../components/WaitingMessage.vue'
 import { VIDEO_DETAILS_STATUS } from './playerStatus'
 import { createPipReturn, RETURNING_STATUS } from './pipReturn'
@@ -10,6 +12,7 @@ import VideoPlayer from './VideoPlayer.vue'
 
 /** The PiP window's page: the video alone, dragged by the picture, with Back and Close. */
 const route = useRoute()
+const router = useRouter()
 const player = useTemplateRef<InstanceType<typeof VideoPlayer>>('player')
 const playback = shallowRef<VideoPlayback>()
 const start = ref<number>()
@@ -85,6 +88,17 @@ function close(): void {
   window.close()
 }
 
+/**
+ * The video played to its end here: with the "play next" setting on, YouTube's next video loads in
+ * this window, unless the video is on its way back to its watch page.
+ */
+function onEnded(): void {
+  const next = videoAfterEnd(settings[PlayerSettingKey.playNext], playback.value?.nextVideoId)
+  if (next && !returning.value) {
+    void router.replace({ name: 'pip', params: { videoId: next } })
+  }
+}
+
 /** Pixels the pointer moves before a press on the picture becomes a drag instead of a click. */
 const DRAG_THRESHOLD = 4
 let press: { x: number; y: number; dragging: boolean } | undefined
@@ -151,6 +165,7 @@ function onClickCapture(event: MouseEvent): void {
       compact
       wait-for-hand-over
       @ready-to-take-over="takeOver"
+      @ended="onEnded"
     />
     <p
       v-else

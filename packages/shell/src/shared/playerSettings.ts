@@ -5,6 +5,7 @@ export const PlayerSettingKey = {
   defaultQuality: 'player.defaultQuality',
   volume: 'player.volume',
   pipOnLeave: 'player.pipOnLeave',
+  playNext: 'player.playNext',
   subtitleSize: 'subtitles.size',
   subtitleLanguage: 'subtitles.language',
   subtitlesOnStart: 'subtitles.startOn',
@@ -69,6 +70,13 @@ export const playerSettings: SettingsSection = {
     {
       key: PlayerSettingKey.pipOnLeave,
       label: 'Move the video to PiP when leaving its page',
+      group: 'Playback',
+      type: 'boolean',
+      default: true
+    },
+    {
+      key: PlayerSettingKey.playNext,
+      label: "Perhaps this next? Play YouTube's next video when one ends",
       group: 'Playback',
       type: 'boolean',
       default: true
@@ -142,6 +150,14 @@ export const playerSettings: SettingsSection = {
       default: SUBTITLE_DEFAULTS.position
     }
   ]
+}
+
+/**
+ * The video that starts when one ends, for a saved "play next" value: YouTube's next video when
+ * YouTube names one, unless the setting is turned off.
+ */
+export function videoAfterEnd(playNext: unknown, nextVideoId: string | undefined): string | undefined {
+  return playNext !== false ? nextVideoId : undefined
 }
 
 /** The default quality a saved setting value names; 1080p for a value that is not one of the choices. */

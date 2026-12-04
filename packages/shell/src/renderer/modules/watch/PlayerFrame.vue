@@ -18,7 +18,7 @@ import {
   takingOver
 } from './nowPlaying'
 import { subtitlesFrom } from '../../../shared/pip'
-import { PlayerSettingKey } from '../../../shared/playerSettings'
+import { PlayerSettingKey, videoAfterEnd } from '../../../shared/playerSettings'
 import { settings } from '../../settings'
 
 const router = useRouter()
@@ -57,6 +57,17 @@ function toPip(): void {
     router.back()
   } else {
     void router.push('/')
+  }
+}
+
+/**
+ * The video on the watch page played to its end: with the "play next" setting on, YouTube's next
+ * video opens at once as a new page, so Back returns to this one.
+ */
+function onEnded(): void {
+  const next = videoAfterEnd(settings[PlayerSettingKey.playNext], playback.value?.nextVideoId)
+  if (next && !offPage.value) {
+    void router.push({ name: 'watch', params: { videoId: next } })
   }
 }
 
@@ -106,6 +117,7 @@ onBeforeUnmount(() => {
         :wait-for-hand-over="takingOver"
         @pip="toPip"
         @ready-to-take-over="onReadyToTakeOver"
+        @ended="onEnded"
       />
     </Teleport>
   </div>

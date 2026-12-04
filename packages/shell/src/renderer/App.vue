@@ -10,7 +10,8 @@ import { rememberScroll } from './scrollRestore'
 import AppIcon from './components/AppIcon.vue'
 import UpdateBanner from './components/UpdateBanner.vue'
 import { isIconName } from './components/icons'
-import { settings } from './settings'
+import { setSetting, settings } from './settings'
+import { SettingKey } from '../shared/settings'
 import {
   matchingSearches,
   pickedIndex,
@@ -78,15 +79,47 @@ function onMouseUp(event: MouseEvent): void {
   }
 }
 
+/** While collapsed, the side column shows its icons alone. */
+const navCollapsed = computed(() => settings[SettingKey.navCollapsed] === true)
+
+function toggleNav(): void {
+  // When saving fails, the column goes back to how it was.
+  setSetting(SettingKey.navCollapsed, !navCollapsed.value).catch(() => undefined)
+}
+
+/** The watch page's "Perhaps this next?" section, hidden and shown with the button at the end of the top bar. */
+const onWatchPage = computed(() => route.name === 'watch')
+const upNextHidden = computed(() => settings[SettingKey.upNextHidden] === true)
+
+function toggleUpNext(): void {
+  // When saving fails, the section goes back to how it was.
+  setSetting(SettingKey.upNextHidden, !upNextHidden.value).catch(() => undefined)
+}
+
 /** The part of the window that scrolls: a page reached by a step back or forward returns to its place in it. */
 const content = useTemplateRef<HTMLElement>('content')
 const forgetScroll = rememberScroll(router, () => content.value)
+
+// The height of the part that scrolls is known to its pages as --content-height, for a part of a
+// page that stays in view at full height.
+let contentObserver: ResizeObserver | undefined
+watch(content, (element) => {
+  contentObserver?.disconnect()
+  contentObserver = undefined
+  if (element) {
+    contentObserver = new ResizeObserver(() => {
+      element.style.setProperty('--content-height', `${element.clientHeight}px`)
+    })
+    contentObserver.observe(element)
+  }
+}, { immediate: true })
 
 window.addEventListener('keydown', onKeyDown)
 window.addEventListener('mouseup', onMouseUp)
 onBeforeUnmount(() => {
   removeAfterEach()
   forgetScroll()
+  contentObserver?.disconnect()
   window.removeEventListener('keydown', onKeyDown)
   window.removeEventListener('mouseup', onMouseUp)
 })
@@ -271,10 +304,21 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
   <div
     v-else-if="ready"
     class="layout"
+    :class="{ 'nav-collapsed': navCollapsed }"
   >
     <UpdateBanner class="banner" />
     <header class="top-bar">
       <div class="top-start">
+        <button
+          type="button"
+          class="history-button nav-toggle"
+          :aria-label="navCollapsed ? 'Expand the side column' : 'Collapse the side column'"
+          :title="navCollapsed ? 'Expand the side column' : 'Collapse the side column'"
+          :aria-expanded="!navCollapsed"
+          @click="toggleNav"
+        >
+          <AppIcon name="menu" />
+        </button>
         <div class="history-buttons">
           <button
             type="button"
@@ -371,19 +415,32 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
           </li>
         </ul>
       </form>
-      <button
-        type="button"
-        class="new-window"
-        :title="newWindowTitle(route.name)"
-        aria-label="New window"
-        @click="openInNewWindow(newWindowPath(route.name, route.fullPath))"
-      >
-        <span class="new-window-label">New window</span>
-        <span
-          class="new-window-icon"
-          aria-hidden="true"
-        >&#10697;</span>
-      </button>
+      <div class="top-end">
+        <button
+          type="button"
+          class="new-window"
+          :title="newWindowTitle(route.name)"
+          aria-label="New window"
+          @click="openInNewWindow(newWindowPath(route.name, route.fullPath))"
+        >
+          <span class="new-window-label">New window</span>
+          <span
+            class="new-window-icon"
+            aria-hidden="true"
+          >&#10697;</span>
+        </button>
+        <button
+          v-if="onWatchPage"
+          type="button"
+          class="history-button up-next-toggle"
+          :aria-label="upNextHidden ? 'Show Perhaps This Next' : 'Hide Perhaps This Next'"
+          :title="upNextHidden ? 'Show Perhaps This Next' : 'Hide Perhaps This Next'"
+          :aria-expanded="!upNextHidden"
+          @click="toggleUpNext"
+        >
+          <AppIcon name="sidePanel" />
+        </button>
+      </div>
     </header>
 
     <nav class="side-nav">
@@ -673,10 +730,38 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
   padding: 16px;
 }
 
+.top-end {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
 .new-window-icon {
   display: none;
   font-size: 18px;
   line-height: 1;
+}
+
+/* Collapsed: the side column is as wide as its icons, which stand alone, each named by its tooltip. */
+@media (width >= 600px) {
+  .layout.nav-collapsed {
+    grid-template-columns: 56px 1fr;
+  }
+
+  .nav-collapsed .side-nav {
+    padding: 8px;
+  }
+
+  .nav-collapsed .nav-link {
+    justify-content: center;
+    padding: 8px 0;
+  }
+
+  .nav-collapsed .nav-label,
+  .nav-collapsed .nav-panels {
+    display: none;
+  }
 }
 
 /* Medium windows: a narrower side nav. */
@@ -729,6 +814,15 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
 
   .history-button {
     padding: 2px;
+  }
+
+  /* The tabs are already a bar of icons here, so there is no column to collapse. */
+  .nav-toggle {
+    display: none;
+  }
+
+  .top-end {
+    gap: 4px;
   }
 
   .search {

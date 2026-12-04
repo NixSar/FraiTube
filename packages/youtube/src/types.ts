@@ -33,6 +33,10 @@ export interface VideoDetails {
   /** The preview pictures shown while hovering over the seek bar. */
   storyboard?: Storyboard
   about: VideoAbout
+  /** The video YouTube plays after this one; absent when YouTube names none. */
+  nextVideoId?: string
+  /** The videos YouTube lists beside this one, the one it plays next first; empty when it lists none. */
+  upNext: VideoResult[]
 }
 
 export interface VideoPlayback extends VideoDetails {
@@ -45,8 +49,20 @@ export interface VideoPlayback extends VideoDetails {
 
 /** The details part of a video's playback. */
 export function videoDetailsOf(playback: VideoDetails): VideoDetails {
-  const { videoId, title, author, channelId, durationSeconds, isLive, chapters, storyboard, about } = playback
-  return { videoId, title, author, channelId, durationSeconds, isLive, chapters, ...(storyboard ? { storyboard } : {}), about }
+  const { videoId, title, author, channelId, durationSeconds, isLive, chapters, storyboard, about, nextVideoId, upNext } = playback
+  return {
+    videoId,
+    title,
+    author,
+    channelId,
+    durationSeconds,
+    isLive,
+    chapters,
+    ...(storyboard ? { storyboard } : {}),
+    about,
+    ...(nextVideoId ? { nextVideoId } : {}),
+    upNext
+  }
 }
 
 /** What the watch page shows under a video. Texts are as YouTube shows them, empty when YouTube gives none. */

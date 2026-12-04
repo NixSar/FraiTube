@@ -6,6 +6,7 @@ import { readAbout } from './about'
 import { readChannelIcon } from './channelIcon'
 import { readChapters } from './chapters'
 import { createInnertubeLoader } from './innertube'
+import { readNext, readUpNext } from './next'
 import { keptCommentPages, readCommentPage, readCommentsSection, type CommentPages, type CommentsSection, type RawCommentPage } from './comments'
 import { readStoryboard } from './storyboard'
 import { isVideoId } from './ids'
@@ -169,6 +170,7 @@ function readDetails(videoId: string, response: RawPlayerResponse, watchData: un
   const details = response.videoDetails ?? {}
   const durationSeconds = Number(details.lengthSeconds ?? 0)
   const isLive = details.isLive ?? false
+  const nextVideoId = readNext(watchData)
   return {
     videoId,
     title: details.title ?? '',
@@ -178,7 +180,9 @@ function readDetails(videoId: string, response: RawPlayerResponse, watchData: un
     isLive,
     chapters: isLive ? [] : readChapters(watchData, durationSeconds),
     storyboard: isLive ? undefined : readStoryboard(response.storyboards?.playerStoryboardSpecRenderer?.spec, durationSeconds),
-    about: readAbout(watchData, videoId)
+    about: readAbout(watchData, videoId),
+    ...(nextVideoId ? { nextVideoId } : {}),
+    upNext: readUpNext(watchData)
   }
 }
 

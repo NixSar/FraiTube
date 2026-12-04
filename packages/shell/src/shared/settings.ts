@@ -36,6 +36,8 @@ export const SettingKey = {
   checkUpdates: 'updates.checkOnStart',
   showShorts: 'shorts.show',
   dismissedUpdate: 'updates.dismissed',
+  navCollapsed: 'appearance.navCollapsed',
+  upNextHidden: 'watch.upNextHidden',
   windowBounds: 'window.bounds'
 } as const
 
@@ -79,6 +81,10 @@ export const shellSettings: SettingsSection = {
     { key: SettingKey.feedRefresh, label: 'Refresh New videos', group: 'Content', type: 'choice', options: FEED_REFRESH_CHOICES, default: '1' },
     // The version whose update banner was dismissed; the banner shows again for a newer one.
     { key: SettingKey.dismissedUpdate, label: 'Dismissed update', type: 'text', maxLength: 40, default: '', local: true, hidden: true },
+    // Set with the button before the Back arrow: the side column shows its icons alone.
+    { key: SettingKey.navCollapsed, label: 'Side column collapsed', type: 'boolean', default: false, local: true, hidden: true },
+    // Set with the button at the end of the top bar: the watch page shows no "Perhaps this next?" section.
+    { key: SettingKey.upNextHidden, label: 'Perhaps this next? hidden', type: 'boolean', default: false, local: true, hidden: true },
     {
       key: SettingKey.windowBounds,
       label: 'Window size and position',

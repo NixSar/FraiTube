@@ -11,7 +11,12 @@ describe('settingsLayout', () => {
     const labels = (title: string): string[] => shown.find((section) => section.title === title)?.settings.map((setting) => setting.label) ?? []
     expect(labels('General')).toEqual(['Open the app at', 'Theme', 'Accent color', 'Check for updates when FraiTube starts'])
     expect(labels('Content')).toEqual(['Show Shorts', 'Refresh New videos'])
-    expect(labels('Playback')).toEqual(['Default quality', 'Resume videos where they stopped', 'Move the video to PiP when leaving its page'])
+    expect(labels('Playback')).toEqual([
+      'Default quality',
+      'Resume videos where they stopped',
+      'Move the video to PiP when leaving its page',
+      "Perhaps this next? Play YouTube's next video when one ends"
+    ])
     expect(labels('Subtitles')).toEqual([
       'Show subtitles when a video starts',
       'Default subtitle language, for example en or de',
