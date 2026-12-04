@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.1.0 - 2026-12-05
+
+- Perhaps This Next: YouTube's next videos, listed beside the video. When a video ends, the next one plays; a setting turns this off.
+- The side column can be folded down to its icons.
+
 ## 1.0.1 - 2026-11-29
 
 - Sync now shows that a sync is running, and an earlier error message goes away as soon as the next sync starts.
