@@ -15,7 +15,7 @@ describe('settingsLayout', () => {
       'Default quality',
       'Resume videos where they stopped',
       'Move the video to PiP when leaving its page',
-      "Perhaps this next? Play YouTube's next video when one ends"
+      "Perhaps This Next: play YouTube's next video when one ends"
     ])
     expect(labels('Subtitles')).toEqual([
       'Show subtitles when a video starts',

@@ -76,7 +76,7 @@ export const playerSettings: SettingsSection = {
     },
     {
       key: PlayerSettingKey.playNext,
-      label: "Perhaps this next? Play YouTube's next video when one ends",
+      label: "Perhaps This Next: play YouTube's next video when one ends",
       group: 'Playback',
       type: 'boolean',
       default: true
