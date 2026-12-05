@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FraiTube - watch YouTube videos on Windows, Linux and Android, in sync</title>
+<meta name="description" content="FraiTube is an app for watching YouTube videos on Windows, Linux and Android, without an account and in sync on all your devices.">
+<meta name="color-scheme" content="dark light">
+<style>
+  :root {
+    --accent: #3d7bd9;
+    --on-accent: #ffffff;
+    --bg: #181818;
+    --surface: #212121;
+    --border: #333333;
+    --text: #eeeeee;
+    --muted: #b5b5b5;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f9f9f9;
+      --surface: #ffffff;
+      --border: #d9d9d9;
+      --text: #0f0f0f;
+      --muted: #555555;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+    font-size: 17px;
+    line-height: 1.6;
+  }
+  main {
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 48px 20px 64px;
+  }
+  h1 { font-size: 2.6rem; line-height: 1.1; margin: 0 0 16px; }
+  h2 { font-size: 1.5rem; margin: 56px 0 12px; }
+  p, ul { margin: 0 0 16px; }
+  ul { padding-left: 22px; }
+  li { margin-bottom: 6px; }
+  a { color: var(--accent); }
+  .lead { font-size: 1.2rem; color: var(--muted); }
+  .lead strong { color: var(--text); }
+  .button {
+    display: inline-block;
+    margin: 8px 0 32px;
+    padding: 12px 22px;
+    border-radius: 8px;
+    background: var(--accent);
+    color: var(--on-accent);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .button:hover, .button:focus-visible { filter: brightness(1.1); }
+  .button:focus-visible { outline: 2px solid var(--text); outline-offset: 3px; }
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--surface);
+  }
+  .shots {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 16px;
+    margin-top: 16px;
+  }
+  .shots figure { margin: 0; }
+  .shots figcaption { font-size: 0.9rem; color: var(--muted); margin-top: 6px; }
+  code {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 0.9em;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 5px;
+  }
+  footer {
+    margin-top: 56px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+  @media (max-width: 560px) {
+    body { font-size: 16px; }
+    main { padding-top: 32px; }
+    h1 { font-size: 2rem; }
+    .shots { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <h1>FraiTube</h1>
+  <p class="lead"><strong>An app for watching YouTube videos on Windows, Linux and Android, without an account and in sync on all your devices.</strong> Your subscriptions, history, favorites, playlists and watch positions live on your own devices and follow you from one to the next.</p>
+  <a class="button" href="https://github.com/NixSar/FraiTube/releases/latest">Download FraiTube</a>
+  <img src="screenshots/new-videos.png" alt="New videos from your subscriptions, with the filter bar and Continue watching in the side column">
+</header>
+
+<section>
+  <h2>Why FraiTube</h2>
+  <p>FraiTube grew out of a wish that the existing apps for watching YouTube without an account could not quite meet. I wanted one app on every system I use, with everything in sync between them. That was the main goal. The rest works much like the other apps, since they all aim at the same thing, getting as close as possible to what YouTube itself offers, without the enshittification.</p>
+  <p>FraiTube is lovingly vibe coded, hence the name. It is written with the help of AI, thoroughly tested, and used every day by me, its developer. That is also why I did not contribute to the existing projects, since they all have rules against coding with the help of AI. I believe those rules are unnecessary when they hold back how usable such apps are. Usually, there are simply not enough volunteers working on them to polish and fix them as fast as the userbase wants, not to mention it is often utterly impossible to meet the needs of single users for a myriad of reasons.</p>
+</section>
+
+<section>
+  <h2>A note on AI</h2>
+  <p>AI raises serious questions about who owns it, who pays for it and how, how it is used and by whom. It is already changing the world and will shape it a great deal in the coming years. Many of my opinions about it are very critical, above all about how big tech profits from it and pushes its rules on everyone else. Mountains of slop are also a real problem, overwhelming the existing systems and policies of software development. I do not consider this project slop. You are, however, very much entitled to do so. Even so, I think it would be foolish to ignore how freeing it is to be able to write complex software without months and years, and teams of volunteers. Not doing it will not stop big tech and will not help anyone. The harms will unfold anyway, only without the benefits.</p>
+</section>
+
+<section>
+  <h2>Sync across your devices</h2>
+  <p><strong>Pause a video on your computer and pick it up at the same second on your phone.</strong> Subscribe to a channel on one device and find its new videos on all of them.</p>
+  <p>FraiTube syncs your <strong>subscriptions, history, watch positions, favorites, playlists, search history and settings</strong>. The sync files go where you choose, to a <strong>shared folder</strong> kept by Syncthing or a cloud service, a <strong>WebDAV</strong> address such as a Nextcloud account or a home server, or <strong>any cloud storage through rclone</strong>.</p>
+  <p>Once that place is set, FraiTube syncs when it starts, every 5 to 60 minutes while it is open, when you close it, or manually.</p>
+  <p><strong>No account, no sign-up and no FraiTube server.</strong> Your data goes only to the place you chose.</p>
+</section>
+
+<section>
+  <h2>Features</h2>
+  <ul>
+    <li><strong>Sync across all your devices</strong> through a shared folder, WebDAV or rclone.</li>
+    <li><strong>Search and watch</strong>, with chapters, frame previews on the timeline and <strong>SponsorBlock</strong> segment skipping.</li>
+    <li><strong>Subtitles</strong> in the font, size, color and position you choose, and <strong>volume up to 200%</strong>.</li>
+    <li>The <strong>description, channel and comments</strong> under every video.</li>
+    <li><strong>Subscriptions without an account</strong>, with new videos fetched every hour or at an interval of up to 24 hours that you choose, or only when you press Refresh, and <strong>filters</strong> for videos or live streams, unwatched or in progress, date, channel and title.</li>
+    <li><strong>History</strong> that remembers where you stopped, with progress shown on every video card and <strong>Continue watching</strong> for unfinished videos.</li>
+    <li><strong>Favorites</strong> for the videos you want to keep at hand.</li>
+    <li><strong>Playlists</strong>, opened from search, a channel's Playlists tab or a pasted link, saved or made yourself, and played through with Previous and Next.</li>
+    <li><strong>Search history</strong> under the search box, which syncs and can be turned off or cleared in Settings.</li>
+    <li><strong>Picture-in-picture</strong> in its own always-on-top window.</li>
+    <li><strong>As many windows</strong> as you like.</li>
+    <li><strong>Import subscriptions and history</strong> from FreeTube and NewPipe, merged with what you already have.</li>
+    <li><strong>Backups</strong> to a single zip file.</li>
+    <li>On <strong>Android</strong>, full screen, picture-in-picture, playback with the screen off, and YouTube links <strong>shared to FraiTube</strong> from any app. Tapped links open in it too, once allowed under "Open by default" in Android's app settings.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Screenshots</h2>
+  <img src="screenshots/watch.png" alt="A video playing" loading="lazy">
+  <div class="shots">
+    <figure><img src="screenshots/subscriptions.png" alt="Subscriptions" loading="lazy"><figcaption>Subscriptions</figcaption></figure>
+    <figure><img src="screenshots/favorites.png" alt="Favorites" loading="lazy"><figcaption>Favorites</figcaption></figure>
+    <figure><img src="screenshots/search.png" alt="Search results" loading="lazy"><figcaption>Search results</figcaption></figure>
+    <figure><img src="screenshots/settings.png" alt="Settings" loading="lazy"><figcaption>Settings</figcaption></figure>
+  </div>
+</section>
+
+<section>
+  <h2>Privacy</h2>
+  <p>FraiTube connects to YouTube's and Google's servers to find and play videos, to the SponsorBlock server when you turn SponsorBlock on, and to GitHub to check for a newer version when it starts and on its About page; "Check for updates when FraiTube starts" in Settings turns off the check on start. While you type in the search box, the typed text goes to YouTube's suggestion service; "Suggest searches while typing" in Settings turns this off, and then nothing you type leaves FraiTube until you search.</p>
+  <p>It has no account, no tracking and no usage reports. Your subscriptions, history and settings stay on your computers and in the sync folder, WebDAV address or rclone remote you choose.</p>
+  <p>The Android app asks GitHub only when you press "Check for updates" on its About page, or when it starts if you turn on "Check for updates when FraiTube starts" in its Settings, which is off on the phone by default; it downloads a new version from GitHub only after you agree.</p>
+</section>
+
+<section>
+  <h2>Download</h2>
+  <p>Get the latest version from the <a href="https://github.com/NixSar/FraiTube/releases/latest">Releases page</a>.</p>
+  <ul>
+    <li>On <strong>Windows</strong>, download <code>FraiTube-&lt;version&gt;-setup.exe</code>, or <code>FraiTube-&lt;version&gt;-setup-arm64.exe</code> for a Windows on ARM computer, and run it. The installer is not signed, so Windows SmartScreen may show "Windows protected your PC"; click "More info", then "Run anyway".</li>
+    <li>On <strong>Linux</strong>, download <code>FraiTube-&lt;version&gt;-x86_64.AppImage</code>, or <code>FraiTube-&lt;version&gt;-aarch64.AppImage</code> for an ARM64 computer, make it executable with <code>chmod +x FraiTube-*.AppImage</code> or in its file properties, and run it.</li>
+    <li>On <strong>Android</strong>, download <code>FraiTube-&lt;version&gt;.apk</code> and open it. Android asks once to allow installing apps from your browser or file manager. FraiTube for Android runs on phones and tablets with Android 11 or newer.</li>
+  </ul>
+  <p>The source code is on <a href="https://github.com/NixSar/FraiTube">GitHub</a>.</p>
+</section>
+
+<footer>
+  <p>FraiTube uses youtubei.js, googlevideo and bgutils-js by LuanRT, Vue, vue-router, Electron and fflate. Skip segments come from SponsorBlock by Ajay Ramachandran and its contributors, under CC BY-NC-SA 4.0. See <a href="https://github.com/NixSar/FraiTube/blob/main/THIRD-PARTY-NOTICES.md">THIRD-PARTY-NOTICES.md</a> for every license.</p>
+  <p>Copyright (C) 2026 NixSar. FraiTube is free software under the <a href="https://github.com/NixSar/FraiTube/blob/main/LICENSE">GNU Affero General Public License, version 3 or later</a>.</p>
+  <p>FraiTube is not affiliated with, endorsed by or sponsored by YouTube or Google. YouTube is a trademark of Google LLC.</p>
+</footer>
+
+</main>
+</body>
+</html>
