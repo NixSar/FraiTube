@@ -2,9 +2,11 @@ import { SabrStream } from 'googlevideo/sabr-stream'
 import type { FormatStream, SabrFormat } from 'googlevideo/shared-types'
 import { base64ToU8, buildSabrFormat } from 'googlevideo/utils'
 import { createBackoffTracker, waitMs, type BackoffTracker } from './backoff'
+import { createRefusalCounter } from './refusal'
 
 export type { SabrFormat }
 export { BACKOFF_LOOP_LIMIT, createBackoffTracker, type BackoffTracker } from './backoff'
+export { REFUSAL_LIMIT, createRefusalCounter, type RefusalCounter } from './refusal'
 export { listQualities, pickAudioFormat, pickVideoFormat, qualityHeight, type Quality, type VideoLimits } from './formats'
 
 /** What YouTube returned for one video's SABR stream. */
@@ -28,6 +30,24 @@ export interface OpenOptions {
   /** Fetches fresh streaming data when the server asks for it or the stream URL expires. */
   reloadStreaming?: (reloadToken?: string) => Promise<{ serverAbrStreamingUrl: string; ustreamerConfig: string }>
   onError?: (error: Error) => void
+  /** The server rejected the stream's proof of origin token. */
+  onRejected?: () => void
+}
+
+/** The stream protection status with which the server rejects a proof of origin token. */
+const PROTECTION_REJECTED = 3
+
+/** The stream stopped because the server refused its requests. */
+export class StreamRefusedError extends Error {
+  constructor() {
+    super('The video server refused the stream')
+    this.name = 'StreamRefusedError'
+  }
+}
+
+/** True for an error that says YouTube refused the stream or held its data back. */
+export function isLimitError(error: unknown): boolean {
+  return error instanceof StreamRefusedError || error instanceof BackoffLoopError
 }
 
 /** The stream stopped because the server kept asking it to wait. A fresh playback usually fixes this. */
@@ -69,6 +89,7 @@ export function openStream(input: SabrInput, options: OpenOptions): OpenedStream
   const { mintPoToken, reloadStreaming } = options
   const tracker = trackerFor(input)
   const stopped = new AbortController()
+  const refusals = createRefusalCounter()
   let firstToken = true
   let firstRequest = true
 
@@ -81,12 +102,21 @@ export function openStream(input: SabrInput, options: OpenOptions): OpenedStream
       firstRequest = false
       await waitMs(tracker.remainingMs(), stopped.signal)
     } else if (tracker.onRequest(owedBackoffMs())) {
-      const error = new BackoffLoopError()
-      options.onError?.(error)
-      stop()
-      throw error
+      fail(new BackoffLoopError())
     }
-    return options.fetch(url, init)
+    const response = await options.fetch(url, init)
+    // The library would ask a server that refuses the stream ten more times.
+    if (refusals.onAnswer(response.status)) {
+      fail(new StreamRefusedError())
+    }
+    return response
+  }
+
+  /** Stops the stream and reports why. */
+  function fail(error: Error): never {
+    options.onError?.(error)
+    stop()
+    throw error
   }
 
   const stream = new SabrStream({
@@ -130,6 +160,14 @@ export function openStream(input: SabrInput, options: OpenOptions): OpenedStream
 
   if (options.onError) {
     stream.on('error', options.onError)
+  }
+  const { onRejected } = options
+  if (onRejected) {
+    stream.on('streamProtectionStatusUpdate', (protection) => {
+      if (protection.status === PROTECTION_REJECTED) {
+        onRejected()
+      }
+    })
   }
 
   const { videoStream, audioStream } = stream.start({

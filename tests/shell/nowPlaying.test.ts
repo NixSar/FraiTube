@@ -14,6 +14,7 @@ import {
   takingOver,
   loadingVideo,
   markShort,
+  markTroubled,
   openVideo,
   placeAfterLeaving,
   playback,
@@ -341,6 +342,28 @@ describe('openVideo', () => {
     await loading
     expect(playback.value).toBeUndefined()
     expect(loadingVideo.value).toBe(false)
+  })
+})
+
+describe('a video that waited long for data', () => {
+  it('opens with fresh playback data the next time, while other videos use the kept data', async () => {
+    const getPlayback = vi.fn((videoId: string) => Promise.resolve(video(videoId)))
+    stubBridge(getPlayback)
+    markTroubled('troubledaa1', true)
+    await openVideo('troubledaa1')
+    expect(getPlayback).toHaveBeenLastCalledWith('troubledaa1', true)
+    await openVideo('bbbbbbbbbbb')
+    expect(getPlayback).toHaveBeenLastCalledWith('bbbbbbbbbbb', false)
+    markTroubled('troubledaa1', false)
+  })
+
+  it('uses the kept data again once it has played', async () => {
+    const getPlayback = vi.fn((videoId: string) => Promise.resolve(video(videoId)))
+    stubBridge(getPlayback)
+    markTroubled('troubledaa2', true)
+    markTroubled('troubledaa2', false)
+    await openVideo('troubledaa2')
+    expect(getPlayback).toHaveBeenLastCalledWith('troubledaa2', false)
   })
 })
 

@@ -84,6 +84,21 @@ export function historyVideoOf(video: VideoPlayback): HistoryVideo {
   }
 }
 
+/** The videos that waited long for data in this window and have not played since. */
+const troubledVideos = new Set<string>()
+
+/**
+ * Notes that a video has waited long for data, or that it plays again. A noted video opens with
+ * fresh playback data, since the kept data leads back to the server that sent none.
+ */
+export function markTroubled(videoId: string, troubled: boolean): void {
+  if (troubled) {
+    troubledVideos.add(videoId)
+  } else {
+    troubledVideos.delete(videoId)
+  }
+}
+
 /**
  * The PiP window takes over, or closed before it did: a video kept out of sight stops and gives the
  * second it reached and whether it was paused.
@@ -188,7 +203,7 @@ export async function openVideo(videoId: string, start?: number, subtitles?: str
   }, () => {
     // The playback that follows shows the details, or why the video could not be loaded.
   })
-  await showPlayback(videoId, id, false)
+  await showPlayback(videoId, id, troubledVideos.has(videoId))
 }
 
 /** Loads the video's playback and shows it, or why it could not be loaded, unless another load began since. */

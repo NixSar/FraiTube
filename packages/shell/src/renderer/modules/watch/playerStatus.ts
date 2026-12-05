@@ -3,9 +3,14 @@ import { formatClock } from '../../../shared/history'
 /** Shown while a video's details are fetched, before the player starts. */
 export const VIDEO_DETAILS_STATUS = 'Getting video details'
 
+/** A video that has waited this long for data counts as troubled, and opens with fresh playback data next time. */
+export const TROUBLED_AFTER_MS = 5000
+
 export interface PlayerState {
   /** True while a stopped video reconnects. */
   reconnecting: boolean
+  /** True when YouTube refused the stream or held its data back. */
+  limited: boolean
   /** The quality being switched to, such as "1080p", or empty. */
   switchingTo: string
   /** Where the video starts, until its first picture shows. */
@@ -17,7 +22,7 @@ export interface PlayerState {
 /** What the player is doing, in a few words, or empty while it simply plays. */
 export function playerStatusText(state: PlayerState): string {
   if (state.reconnecting) {
-    return 'Reconnecting'
+    return state.limited ? 'YouTube is limiting this connection, trying again' : 'Reconnecting'
   }
   if (state.switchingTo) {
     return `Switching to ${state.switchingTo}`

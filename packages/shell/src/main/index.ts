@@ -102,7 +102,9 @@ function makeAppWindow(path: string, options: BrowserWindowConstructorOptions): 
       preload: join(__dirname, '..', 'preload', 'index.js'),
       sandbox: true,
       contextIsolation: true,
-      nodeIntegration: false
+      nodeIntegration: false,
+      // A hidden window's video still plays, so its player's timers must keep their pace.
+      backgroundThrottling: false
     }
   })
 

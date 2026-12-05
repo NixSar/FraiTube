@@ -4,6 +4,7 @@
  */
 
 import { firstCoveredTime } from './live'
+import { createStallWatch, resumeStart, streamStartFor, switchDataState, waitForData, type StallWatch } from './recovery'
 
 export interface TrackStreams {
   video: ReadableStream<ArrayBufferView>
@@ -38,12 +39,21 @@ export interface PlayerHandle {
    * and the playhead is on it. The element, its last picture and its fullscreen state stay as they are.
    */
   switchSource(source: PlayerSource, atSeconds?: number): Promise<void>
+  /**
+   * Carries on with fresh streaming data and keeps what is buffered: the new stream starts where the
+   * buffered data ends, and the video plays on through that data meanwhile. Resolves once the new
+   * stream has delivered. A source of other formats, or a live one, switches at the current position.
+   */
+  resumeSource(source: PlayerSource): Promise<void>
   destroy(): void
 }
 
 const POLL_MS = 250
 const KEEP_BEHIND_SECONDS = 10
 const COVERAGE_POLL_MS = 50
+const STALL_CHECK_MS = 1000
+/** This close to its end, a video has nothing left for a stream to deliver. */
+const END_SECONDS = 2
 
 interface Run {
   cancelled: boolean
@@ -51,8 +61,19 @@ interface Run {
   streams: TrackStreams
   readers: ReadableStreamDefaultReader<ArrayBufferView>[]
   done: Promise<unknown>
+  /** Tells when the streams were asked for data and sent none for too long. */
+  watch: StallWatch
+  /** The buffers whose tracks are asking the streams for data. */
+  asking: Set<SourceBuffer>
+  /** The buffers that got data from these streams. */
+  delivered: Set<SourceBuffer>
   /** Why the streams stopped, when they failed. */
   error?: Error
+}
+
+/** A source switch waiting for its data, and the position sought to since it began waiting. */
+interface SwitchWait {
+  soughtTo?: number
 }
 
 function delay(ms: number): Promise<void> {
@@ -105,6 +126,7 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
   let run: Run | undefined
   let destroyed = false
   let restart: Promise<void> = Promise.resolve()
+  let switchWait: SwitchWait | undefined
 
   function report(error: unknown): void {
     if (!destroyed) {
@@ -123,28 +145,50 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
           throw error
         }
         // The buffer is full: drop what is well behind the playhead, then wait for playback to catch up.
-        const end = video.currentTime - KEEP_BEHIND_SECONDS
-        if (end > 0) {
-          await waitForUpdate(buffer, () => buffer.remove(0, end))
+        current.watch.held()
+        try {
+          const end = video.currentTime - KEEP_BEHIND_SECONDS
+          if (end > 0) {
+            await waitForUpdate(buffer, () => buffer.remove(0, end))
+          }
+          await delay(1000)
+        } finally {
+          current.watch.released()
         }
-        await delay(1000)
       }
     }
   }
 
   async function pump(reader: ReadableStreamDefaultReader<ArrayBufferView>, buffer: SourceBuffer, current: Run): Promise<void> {
     while (!current.cancelled) {
-      while (!current.cancelled && bufferedAhead(buffer, video.currentTime) >= aheadSeconds) {
-        await delay(POLL_MS)
+      if (bufferedAhead(buffer, video.currentTime) >= aheadSeconds) {
+        current.watch.held()
+        try {
+          while (!current.cancelled && bufferedAhead(buffer, video.currentTime) >= aheadSeconds) {
+            await delay(POLL_MS)
+          }
+        } finally {
+          current.watch.released()
+        }
       }
       if (current.cancelled) {
         return
       }
-      const { value, done } = await reader.read()
+      current.watch.asked()
+      current.asking.add(buffer)
+      let result: ReadableStreamReadResult<ArrayBufferView>
+      try {
+        result = await reader.read()
+      } finally {
+        current.asking.delete(buffer)
+        current.watch.answered()
+      }
+      const { value, done } = result
       if (done || current.cancelled) {
         return
       }
       await append(buffer, value, current)
+      current.delivered.add(buffer)
     }
   }
 
@@ -154,7 +198,14 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
     }
     const streams = source.open(Math.round(timeSeconds * 1000))
     const readers = [streams.video.getReader(), streams.audio.getReader()]
-    const current: Run = { cancelled: false, startSeconds: timeSeconds, streams, readers, done: Promise.resolve() }
+    const watch = createStallWatch()
+    const current: Run = { cancelled: false, startSeconds: timeSeconds, streams, readers, done: Promise.resolve(), watch, asking: new Set(), delivered: new Set() }
+    const stallTimer = setInterval(() => {
+      const starved = [...current.asking].some((buffer) => bufferedAhead(buffer, video.currentTime) === 0)
+      if (watch.stalled(starved)) {
+        failStalled(current)
+      }
+    }, STALL_CHECK_MS)
     const [videoReader, audioReader] = readers as [ReadableStreamDefaultReader<ArrayBufferView>, ReadableStreamDefaultReader<ArrayBufferView>]
 
     current.done = Promise.all([pump(videoReader, videoBuffer, current), pump(audioReader, audioBuffer, current)])
@@ -169,7 +220,27 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
           report(error)
         }
       })
+      .finally(() => clearInterval(stallTimer))
     run = current
+  }
+
+  /** Ends the run's streams, so its pumps stop. */
+  function cancel(current: Run): void {
+    current.cancelled = true
+    for (const reader of current.readers) {
+      void reader.cancel().catch(() => undefined)
+    }
+    current.streams.abort()
+  }
+
+  /** Ends a run whose streams sent no data for too long, and reports it. */
+  function failStalled(current: Run): void {
+    if (current.cancelled) {
+      return
+    }
+    current.error = new Error('The video server sent no data')
+    cancel(current)
+    report(current.error)
   }
 
   async function stop(): Promise<void> {
@@ -178,16 +249,17 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
     if (!current) {
       return
     }
-    current.cancelled = true
-    for (const reader of current.readers) {
-      void reader.cancel().catch(() => undefined)
-    }
-    current.streams.abort()
+    cancel(current)
     await current.done
   }
 
   function onSeeking(): void {
     const time = video.currentTime
+    // A source switch waiting for its data carries on from here instead.
+    if (switchWait) {
+      switchWait.soughtTo = time
+      return
+    }
     // The stream already running starts exactly here, for example right after a quality switch.
     if (run && run.startSeconds === time) {
       return
@@ -227,21 +299,38 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
     return false
   }
 
-  /** Waits until both buffers hold data at the time, or fails with the stream's own error when it ends without reaching it. */
-  async function waitForCoverage(time: number, current: Run): Promise<void> {
+  /** True when both buffers hold data at the exact time. */
+  function bothCover(time: number): boolean {
+    return videoBuffer !== undefined && audioBuffer !== undefined && covers(videoBuffer, time) && covers(audioBuffer, time)
+  }
+
+  /**
+   * Waits until the run has delivered and both buffers hold data at the time, or the wait is given up:
+   * the run is over, or `left` says so. Fails with the stream's own error when it ends before that.
+   */
+  async function waitForCoverage(time: number, current: Run, left: () => boolean): Promise<void> {
     let ended = false
     void current.done.then(() => {
       ended = true
     })
-    while (!destroyed && run === current) {
-      if (videoBuffer && audioBuffer && covers(videoBuffer, time) && covers(audioBuffer, time)) {
-        return
+    await waitForData(() => {
+      if (destroyed || run !== current || left()) {
+        return 'left'
       }
-      if (ended) {
-        throw current.error ?? new Error('The stream ended early')
-      }
-      await delay(COVERAGE_POLL_MS)
-    }
+      return switchDataState({
+        covers: bothCover(time),
+        delivered: current.delivered.size === current.readers.length,
+        ended,
+        error: current.error,
+        atEnd: source.durationSeconds > 0 && time >= source.durationSeconds - END_SECONDS
+      })
+    }, COVERAGE_POLL_MS)
+  }
+
+  /** Where the data buffered at the playhead ends in the buffer, or undefined when it holds none there. */
+  function bufferedEndAt(buffer: SourceBuffer, time: number): number | undefined {
+    const ahead = bufferedAhead(buffer, time)
+    return ahead > 0 ? time + ahead : undefined
   }
 
   /**
@@ -268,34 +357,74 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
     }
   }
 
-  async function switchTo(next: PlayerSource, time: number): Promise<void> {
+  /**
+   * Moves to another source at the given position. With `keep`, and a source of the same formats, what
+   * is buffered stays: the stream starts where that data ends and the playhead is left alone.
+   */
+  async function switchTo(next: PlayerSource, time: number, keep = false): Promise<void> {
     const previous = source
     source = next
     // Before the media source opens, the new source is simply the one it opens with.
     if (!videoBuffer || !audioBuffer || destroyed) {
       return
     }
-    await stop()
-    if (destroyed) {
-      return
-    }
-    // A live stream carries on from its live edge, so none of the old data is kept.
-    const keepUntil = next.live ? 0 : time
-    await trimForSwitch(videoBuffer, previous.videoMimeType, next.videoMimeType, keepUntil)
-    await trimForSwitch(audioBuffer, previous.audioMimeType, next.audioMimeType, keepUntil)
-    start(time)
-    const current = run
-    if (!current) {
-      return
-    }
-    if (next.live) {
-      await moveToLiveData(0, current)
-      return
-    }
-    await waitForCoverage(time, current)
-    // The playhead may have run on past the old data while the new data was on its way.
-    if (!destroyed && run === current && video.currentTime !== time) {
-      video.currentTime = time
+    const wait: SwitchWait = {}
+    // A live stream does not seek.
+    switchWait = next.live ? undefined : wait
+    try {
+      await stop()
+      if (destroyed) {
+        return
+      }
+      const keeping = keep && !next.live && previous.videoMimeType === next.videoMimeType && previous.audioMimeType === next.audioMimeType
+      if (!keeping) {
+        // A live stream carries on from its live edge, so none of the old data is kept.
+        const keepUntil = next.live ? 0 : time
+        await trimForSwitch(videoBuffer, previous.videoMimeType, next.videoMimeType, keepUntil)
+        await trimForSwitch(audioBuffer, previous.audioMimeType, next.audioMimeType, keepUntil)
+      }
+      if (next.live) {
+        start(time)
+        if (run) {
+          await moveToLiveData(0, run)
+        }
+        return
+      }
+      // A seek made while the data is on its way moves the wait, and the stream when needed, to its position.
+      let target = keeping ? resumeStart(time, [bufferedEndAt(videoBuffer, time), bufferedEndAt(audioBuffer, time)]) : time
+      // The playhead is put on the position the data was awaited at, unless the buffered data is kept.
+      let placePlayhead = !keeping
+      for (;;) {
+        if (wait.soughtTo !== undefined) {
+          target = wait.soughtTo
+          wait.soughtTo = undefined
+          placePlayhead = true
+        }
+        const from = streamStartFor(target, run?.startSeconds, bothCover(target))
+        if (from !== undefined) {
+          await stop()
+          if (destroyed) {
+            return
+          }
+          start(from)
+        }
+        const current = run
+        if (!current) {
+          return
+        }
+        await waitForCoverage(target, current, () => wait.soughtTo !== undefined)
+        if (wait.soughtTo === undefined) {
+          // The playhead may have run on past the old data while the new data was on its way.
+          if (placePlayhead && !destroyed && run === current && video.currentTime !== target) {
+            video.currentTime = target
+          }
+          return
+        }
+      }
+    } finally {
+      if (switchWait === wait) {
+        switchWait = undefined
+      }
     }
   }
 
@@ -334,6 +463,11 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
       // The caller handles a failed switch; the queue itself carries on.
       restart = switched.catch(() => undefined)
       return switched
+    },
+    resumeSource(next) {
+      const resumed = restart.then(() => switchTo(next, video.currentTime, true))
+      restart = resumed.catch(() => undefined)
+      return resumed
     },
     destroy() {
       destroyed = true

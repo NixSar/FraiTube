@@ -21,6 +21,7 @@ import {
   type VolumeControl
 } from '@fraitube/player'
 import {
+  isLimitError,
   listFormats,
   listQualities,
   openStream,
@@ -40,10 +41,10 @@ import { PlayerSettingKey, readDefaultQuality, startingQuality, SUBTITLE_DEFAULT
 import { categoryModes, SponsorBlockSettingKey } from '../../../shared/sponsorBlockSettings'
 import { bridgeFetch } from '../../net'
 import { bufferedForHandOver, HAND_OVER_WAIT_MS } from './handOver'
-import { historyVideoOf } from './nowPlaying'
+import { historyVideoOf, markTroubled } from './nowPlaying'
 import { startingSubtitleTrack } from './subtitleStart'
 import { setSetting, settings } from '../../settings'
-import { playerStatusText } from './playerStatus'
+import { playerStatusText, TROUBLED_AFTER_MS } from './playerStatus'
 import { controlsHideDelay, nextMenuIndex, shownControlParts, subtitlesMenuMaxHeight, type ControlsState } from './controlsVisibility'
 import AppIcon from '../../components/AppIcon.vue'
 import WaitingMessage from '../../components/WaitingMessage.vue'
@@ -77,6 +78,8 @@ const SAVE_VOLUME_DELAY_MS = 500
 const SEEK_STEP_SECONDS = 5
 const JUMP_STEP_SECONDS = 10
 const VOLUME_STEP = 5
+/** With less than this buffered ahead, in seconds, a reconnecting video counts as out of data. */
+const BUFFER_OUT_SECONDS = 0.5
 /** How often the position of a playing video is saved. */
 const SAVE_POSITION_MS = 5000
 /** How long the "Skipped" notice with its Undo button stays. */
@@ -102,8 +105,12 @@ const reconnecting = ref(false)
 const switchingTo = ref('')
 /** Where the video starts, until its first picture shows. */
 const startingAt = ref<number>()
+/** True when YouTube refused the stream or held its data back, until the video reconnects. */
+const limited = ref(false)
 const status = computed(() => playerStatusText({
-  reconnecting: reconnecting.value,
+  // A reconnecting video plays on through what it has buffered, so it only says so once that runs out.
+  reconnecting: reconnecting.value && (buffering.value || bufferedEnd.value - currentTime.value < BUFFER_OUT_SECONDS),
+  limited: limited.value,
   switchingTo: switchingTo.value,
   startingAt: startingAt.value,
   buffering: buffering.value || reloading.value
@@ -428,7 +435,15 @@ function buildSource(videoFormat: SabrFormat | undefined): PlayerSource | undefi
       fetch: bridgeFetch,
       mintPoToken: () => window.fraitube.refreshPoToken(videoId),
       reloadStreaming: (reloadToken) => window.fraitube.reloadStreaming(videoId, reloadToken),
-      onError: () => void recover()
+      onError: (cause) => {
+        if (isLimitError(cause)) {
+          limited.value = true
+        }
+        void recover()
+      },
+      onRejected: () => {
+        limited.value = true
+      }
     })
   }
 }
@@ -501,8 +516,8 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-/** Fetches fresh playback data and moves the player onto it at the given position. */
-async function reconnect(position: number, id: number): Promise<void> {
+/** Fetches fresh playback data and carries the player on with it, keeping what is buffered. */
+async function reconnect(id: number): Promise<void> {
   const fresh = await window.fraitube.getPlayback(props.playback.videoId, true)
   if (id !== loadId || !player) return
   if (!fresh.sabr) {
@@ -518,13 +533,15 @@ async function reconnect(position: number, id: number): Promise<void> {
     throw new Error('No playable formats were found.')
   }
   playingHeight.value = qualityHeight(videoFormat)
-  await player.switchSource(source, position)
+  await player.resumeSource(source)
 }
 
 /**
- * Reconnects a stopped video with fresh playback data and carries on from the same position, trying
- * again with growing waits for as long as the video is open. The last picture stays on screen with
- * "Reconnecting", and fullscreen, volume, quality and subtitles stay.
+ * Reconnects a stopped video with fresh playback data, trying again with growing waits for as long
+ * as the video is open. The video plays on through what it has buffered and carries on from there,
+ * or from a position sought to meanwhile. Once it has to wait, the last picture stays on screen with
+ * "Reconnecting", and fullscreen, volume, quality and subtitles stay. `resume` plays a video that a
+ * failed quality switch left paused.
  */
 async function recover(resume?: boolean): Promise<void> {
   const element = videoElement.value
@@ -533,11 +550,12 @@ async function recover(resume?: boolean): Promise<void> {
   }
   const id = loadId
   recovering = true
-  reloading.value = true
   reconnecting.value = true
-  resumeAfterReload = resume ?? !element.paused
-  element.pause()
-  const position = element.currentTime
+  reloading.value = false
+  resumeAfterReload = false
+  if (resume) {
+    void element.play().catch(() => undefined)
+  }
   if (Date.now() - lastTroubleAt > RECONNECT_CALM_MS) {
     reconnectAttempt = 0
   }
@@ -547,7 +565,7 @@ async function recover(resume?: boolean): Promise<void> {
       lastTroubleAt = Date.now()
       if (id !== loadId || !player) return
       try {
-        await reconnect(position, id)
+        await reconnect(id)
         break
       } catch {
         // Tried again after the next wait.
@@ -555,15 +573,11 @@ async function recover(resume?: boolean): Promise<void> {
     }
     if (id !== loadId) return
     error.value = ''
-    if (resumeAfterReload) {
-      void element.play().catch(() => undefined)
-    }
+    limited.value = false
   } finally {
     if (id === loadId) {
       recovering = false
-      reloading.value = false
       reconnecting.value = false
-      resumeAfterReload = false
     }
   }
 }
@@ -668,6 +682,7 @@ async function load(): Promise<void> {
   recovering = false
   reloading.value = false
   reconnecting.value = false
+  limited.value = false
   switchingTo.value = ''
   startingAt.value = undefined
   resumeAfterReload = false
@@ -1117,6 +1132,17 @@ watch([volume, muted, segmentMuted], ([level, isMuted, inMuteSegment]) => {
 
 watch(() => props.playback, () => void load())
 
+// A video that waits TROUBLED_AFTER_MS for data is noted as troubled, until it shows nothing to wait for again.
+let troubledTimer: ReturnType<typeof setTimeout> | undefined
+watch(() => (status.value ? props.playback.videoId : undefined), (waitingVideoId) => {
+  clearTimeout(troubledTimer)
+  if (waitingVideoId) {
+    troubledTimer = setTimeout(() => markTroubled(waitingVideoId, true), TROUBLED_AFTER_MS)
+  } else {
+    markTroubled(props.playback.videoId, false)
+  }
+})
+
 // The corner player is never full screen.
 watch(() => props.compact, (compact) => {
   if (compact && document.fullscreenElement) {
@@ -1173,6 +1199,7 @@ onBeforeUnmount(() => {
   clearInterval(positionTimer)
   clearTimeout(skipNoticeTimer)
   clearTimeout(subtitleErrorTimer)
+  clearTimeout(troubledTimer)
   window.removeEventListener('beforeunload', savePosition)
   loadId++
   player?.destroy()
