@@ -46,6 +46,8 @@ internal class PlayerWindow(
     private var width = 16
     private var height = 9
     private var title = ""
+    private var hasPrevious = false
+    private var hasNext = false
     private var askedForNotifications = false
 
     private var fullscreenView: View? = null
@@ -85,8 +87,11 @@ internal class PlayerWindow(
         }
     }
 
-    /** The page's report: whether it shows a video, whether that plays, its picture's shape and its title. Call on the main thread. */
-    fun onPlayerState(hasVideo: Boolean, playing: Boolean, width: Int, height: Int, title: String) {
+    /**
+     * The page's report: whether it shows a video, whether that plays, its picture's shape, its title,
+     * and whether Previous and Next lead to a video. Call on the main thread.
+     */
+    fun onPlayerState(hasVideo: Boolean, playing: Boolean, width: Int, height: Int, title: String, hasPrevious: Boolean, hasNext: Boolean) {
         this.hasVideo = hasVideo
         this.playing = hasVideo && playing
         if (width > 0 && height > 0) {
@@ -94,6 +99,8 @@ internal class PlayerWindow(
             this.height = height
         }
         this.title = title
+        this.hasPrevious = hasPrevious
+        this.hasNext = hasNext
 
         webView.keepRunning = this.playing
         if (this.playing) {
@@ -122,7 +129,7 @@ internal class PlayerWindow(
 
     private fun showService() {
         try {
-            PlaybackService.show(activity, title, playing)
+            PlaybackService.show(activity, title, playing, hasPrevious, hasNext)
         } catch (error: IllegalStateException) {
             // Android refuses to start the service while the app is out of sight; it starts when the app is back in front.
         }
@@ -166,6 +173,11 @@ internal class PlayerWindow(
     /** The notification's button: asks the page to play or pause. */
     fun setPlaying(play: Boolean) {
         webView.evaluateJavascript("window.fraitubeAndroid && window.fraitubeAndroid.setPlaying($play)", null)
+    }
+
+    /** The notification's Previous or Next button: asks the page to open that video. */
+    fun step(next: Boolean) {
+        webView.evaluateJavascript("window.fraitubeAndroid && window.fraitubeAndroid.step($next)", null)
     }
 
     fun release() {

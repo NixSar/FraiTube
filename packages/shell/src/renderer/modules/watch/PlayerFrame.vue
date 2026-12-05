@@ -15,7 +15,8 @@ import {
   returnFromPip,
   startSeconds,
   startSubtitles,
-  takingOver
+  takingOver,
+  videoSteps
 } from './nowPlaying'
 import { subtitlesFrom } from '../../../shared/pip'
 import { PlayerSettingKey, videoAfterEnd } from '../../../shared/playerSettings'
@@ -47,13 +48,17 @@ const removeGuard = router.beforeEach(async (to, from) => {
   await nextTick()
 })
 
+/** The address of the page before this one, as the router keeps it in the history entry. */
+function pageBefore(): unknown {
+  return (window.history.state as { back?: unknown } | null)?.back
+}
+
 /** The player's PiP button: the video moves to the PiP window and this window leaves the watch page. */
 function toPip(): void {
   if (!handOffToPip()) {
     return
   }
-  const back: unknown = (window.history.state as { back?: unknown } | null)?.back
-  if (canGoBackFromPip(back, (path) => router.resolve(path).name)) {
+  if (canGoBackFromPip(pageBefore(), (path) => router.resolve(path).name)) {
     router.back()
   } else {
     void router.push('/')
@@ -66,6 +71,31 @@ function toPip(): void {
  */
 function onEnded(): void {
   const next = videoAfterEnd(settings[PlayerSettingKey.playNext], playback.value?.nextVideoId, offPage.value)
+  if (next) {
+    void router.push({ name: 'watch', params: { videoId: next } })
+  }
+}
+
+/**
+ * On a phone, where the Previous and Next buttons in the middle of the video lead. The page before is
+ * read again on every move, since the router has updated the history entry by then.
+ */
+const steps = computed(() => {
+  if (window.fraitube.phone !== true) {
+    return undefined
+  }
+  void router.currentRoute.value
+  return videoSteps(pageBefore(), (path) => router.resolve(path).name, playback.value?.nextVideoId)
+})
+
+function previousVideo(): void {
+  if (steps.value?.previous) {
+    router.back()
+  }
+}
+
+function nextVideo(): void {
+  const next = steps.value?.next
   if (next) {
     void router.push({ name: 'watch', params: { videoId: next } })
   }
@@ -115,7 +145,10 @@ onBeforeUnmount(() => {
         :start-subtitles="startSubtitles"
         :off-page="offPage"
         :wait-for-hand-over="takingOver"
+        :steps="steps"
         @pip="toPip"
+        @previous="previousVideo"
+        @next="nextVideo"
         @ready-to-take-over="onReadyToTakeOver"
         @ended="onEnded"
       />

@@ -30,7 +30,9 @@ class PlaybackService : Service() {
         }
         val title = intent?.getStringExtra(EXTRA_TITLE).orEmpty()
         val playing = intent?.getBooleanExtra(EXTRA_PLAYING, false) ?: false
-        val notification = notification(title, playing)
+        val previous = intent?.getBooleanExtra(EXTRA_HAS_PREVIOUS, false) ?: false
+        val next = intent?.getBooleanExtra(EXTRA_HAS_NEXT, false) ?: false
+        val notification = notification(title, playing, previous, next)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
@@ -39,7 +41,17 @@ class PlaybackService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun notification(title: String, playing: Boolean): Notification {
+    /** A button that sends a step to the previous or next video, with its own request code so each keeps its extra. */
+    private fun stepAction(step: String, icon: Int, label: String, requestCode: Int): Notification.Action {
+        val send = PendingIntent.getBroadcast(
+            this, requestCode,
+            Intent(ACTION_STEP).setPackage(packageName).putExtra(EXTRA_STEP, step),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        return Notification.Action.Builder(Icon.createWithResource(this, icon), label, send).build()
+    }
+
+    private fun notification(title: String, playing: Boolean, previous: Boolean, next: Boolean): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Playback", NotificationManager.IMPORTANCE_LOW))
 
@@ -57,7 +69,13 @@ class PlaybackService : Service() {
             toggle
         ).build()
 
-        return Notification.Builder(this, CHANNEL_ID)
+        // Previous and Next show only when they lead to a video.
+        val actions = listOfNotNull(
+            if (previous) stepAction(STEP_PREVIOUS, R.drawable.ic_previous, "Previous video", 3) else null,
+            action,
+            if (next) stepAction(STEP_NEXT, R.drawable.ic_next, "Next video", 4) else null
+        )
+        val builder = Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_play)
             .setContentTitle(title.ifEmpty { "FraiTube" })
             .setContentText(if (playing) "Playing" else "Paused")
@@ -66,8 +84,9 @@ class PlaybackService : Service() {
             .setOnlyAlertOnce(true)
             .setCategory(Notification.CATEGORY_TRANSPORT)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(action)
-            .setStyle(Notification.MediaStyle().setShowActionsInCompactView(0))
+        actions.forEach { builder.addAction(it) }
+        return builder
+            .setStyle(Notification.MediaStyle().setShowActionsInCompactView(*actions.indices.toList().toIntArray()))
             .build()
     }
 
@@ -75,13 +94,27 @@ class PlaybackService : Service() {
         /** Sent by the notification's button, with EXTRA_PLAYING saying whether the video should play. */
         const val ACTION_SET_PLAYING = "io.github.nixsar.fraitube.SET_PLAYING"
         const val EXTRA_PLAYING = "playing"
+        /** Sent by the Previous and Next buttons, with EXTRA_STEP saying which. */
+        const val ACTION_STEP = "io.github.nixsar.fraitube.STEP"
+        const val EXTRA_STEP = "step"
+        const val STEP_PREVIOUS = "previous"
+        const val STEP_NEXT = "next"
         private const val EXTRA_TITLE = "title"
+        private const val EXTRA_HAS_PREVIOUS = "hasPrevious"
+        private const val EXTRA_HAS_NEXT = "hasNext"
         private const val CHANNEL_ID = "playback"
         private const val NOTIFICATION_ID = 1
 
-        /** Shows the notification for a video, starting the service when it is not running. Call while the app is in front. */
-        fun show(context: Context, title: String, playing: Boolean) {
-            val intent = Intent(context, PlaybackService::class.java).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_PLAYING, playing)
+        /**
+         * Shows the notification for a video, with Previous and Next when they lead to a video, starting
+         * the service when it is not running. Call while the app is in front.
+         */
+        fun show(context: Context, title: String, playing: Boolean, previous: Boolean, next: Boolean) {
+            val intent = Intent(context, PlaybackService::class.java)
+                .putExtra(EXTRA_TITLE, title)
+                .putExtra(EXTRA_PLAYING, playing)
+                .putExtra(EXTRA_HAS_PREVIOUS, previous)
+                .putExtra(EXTRA_HAS_NEXT, next)
             context.startForegroundService(intent)
             started = true
         }

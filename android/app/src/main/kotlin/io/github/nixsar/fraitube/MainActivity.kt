@@ -166,9 +166,10 @@ class MainActivity : Activity() {
             }
         }
 
-        // The playback notification's button asks through this for play or pause.
-        // Only a sender holding the app's own permission is heard, so no other app can play or pause the video.
+        // The playback notification's buttons ask through this for play or pause, and for the previous or next video.
+        // Only a sender holding the app's own permission is heard, so no other app can control the video.
         val filter = IntentFilter(PlaybackService.ACTION_SET_PLAYING)
+        filter.addAction(PlaybackService.ACTION_STEP)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(playbackReceiver, filter, INTERNAL_PERMISSION, null, RECEIVER_NOT_EXPORTED)
         } else {
@@ -262,7 +263,11 @@ class MainActivity : Activity() {
 
     private val playbackReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            playerWindow.setPlaying(intent.getBooleanExtra(PlaybackService.EXTRA_PLAYING, false))
+            if (intent.action == PlaybackService.ACTION_STEP) {
+                playerWindow.step(intent.getStringExtra(PlaybackService.EXTRA_STEP) == PlaybackService.STEP_NEXT)
+            } else {
+                playerWindow.setPlaying(intent.getBooleanExtra(PlaybackService.EXTRA_PLAYING, false))
+            }
         }
     }
 
@@ -298,10 +303,13 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun request(details: String, bodyBase64: String): String = requests.register(details, bodyBase64)
 
-        /** The page's report about its video: whether there is one, whether it plays, its picture's shape and its title. */
+        /**
+         * The page's report about its video: whether there is one, whether it plays, its picture's shape,
+         * its title, and whether Previous and Next lead to a video.
+         */
         @JavascriptInterface
-        fun playerState(hasVideo: Boolean, playing: Boolean, width: Int, height: Int, title: String) {
-            runOnUiThread { playerWindow.onPlayerState(hasVideo, playing, width, height, title) }
+        fun playerState(hasVideo: Boolean, playing: Boolean, width: Int, height: Int, title: String, hasPrevious: Boolean, hasNext: Boolean) {
+            runOnUiThread { playerWindow.onPlayerState(hasVideo, playing, width, height, title, hasPrevious, hasNext) }
         }
 
         /** Shrinks the app into a small floating video. */

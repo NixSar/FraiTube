@@ -257,6 +257,18 @@ export function canGoBackFromPip(back: unknown, routeName: (path: string) => unk
   return typeof back === 'string' && routeName(back) !== 'watch'
 }
 
+/** Where the Previous and Next buttons of a phone's video lead. */
+export interface VideoSteps {
+  /** Previous goes back to the video watched before, when the page before is a video's. */
+  previous: boolean
+  /** YouTube's next video, which Next opens. */
+  next?: string
+}
+
+export function videoSteps(back: unknown, routeName: (path: string) => unknown, nextVideoId: string | undefined): VideoSteps {
+  return { previous: typeof back === 'string' && routeName(back) === 'watch', ...(nextVideoId && { next: nextVideoId }) }
+}
+
 /** Stops and closes the video; the player saves its position as it closes. */
 export function closeVideo(): void {
   loadId++

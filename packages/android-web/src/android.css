@@ -104,6 +104,7 @@ html.fraitube-pip .player {
 }
 
 html.fraitube-pip .player .controls,
+html.fraitube-pip .player .middle,
 html.fraitube-pip .player .notices,
 html.fraitube-pip .player .skip-notice {
   display: none !important;

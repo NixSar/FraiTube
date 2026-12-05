@@ -14,6 +14,8 @@ export interface AndroidPage {
   setPictureInPicture(on: boolean): void
   /** Opens the video a YouTube link, or a text holding one, points to. */
   openLink(text: string): void
+  /** The playback notification's Previous or Next button: opens that video. */
+  step(next: boolean): void
 }
 
 declare global {
@@ -23,11 +25,19 @@ declare global {
 }
 
 const PIP_BUTTON = 'button[aria-label="Picture in picture"]'
+const PREVIOUS_BUTTON = '.player button[aria-label="Previous video"]'
+const NEXT_BUTTON = '.player button[aria-label="Next video"]'
 const NEW_WINDOW_ENTRY = 'Play in new window'
 
 let video: HTMLVideoElement | undefined
 let title = ''
 let reported = ''
+
+/** The player's Previous or Next button in the middle of the video, when it leads to a video. */
+function stepButton(next: boolean): HTMLButtonElement | undefined {
+  const button = document.querySelector<HTMLButtonElement>(next ? NEXT_BUTTON : PREVIOUS_BUTTON)
+  return button && !button.disabled ? button : undefined
+}
 
 /** Tells the Android side about the video, when anything about it changed. */
 function report(): void {
@@ -36,7 +46,15 @@ function report(): void {
   }
   const shown = video !== undefined && (video.readyState > 0 || !video.paused)
   const playing = shown && video !== undefined && !video.paused && !video.ended
-  const state = [shown, playing, video?.videoWidth ?? 0, video?.videoHeight ?? 0, shown ? title : ''] as const
+  const state = [
+    shown,
+    playing,
+    video?.videoWidth ?? 0,
+    video?.videoHeight ?? 0,
+    shown ? title : '',
+    shown && stepButton(false) !== undefined,
+    shown && stepButton(true) !== undefined
+  ] as const
   const text = JSON.stringify(state)
   if (text !== reported) {
     reported = text
@@ -105,7 +123,10 @@ export function installAndroid(): void {
     setPictureInPicture(on) {
       document.documentElement.classList.toggle('fraitube-pip', on)
     },
-    openLink
+    openLink,
+    step(next) {
+      stepButton(next)?.click()
+    }
   }
 
   // Media events do not travel up the page, so they are caught on their way down.
@@ -127,7 +148,8 @@ export function installAndroid(): void {
     }
   }, true)
 
-  // The page changes as the user moves about: a closed video is reported, and desktop-only parts are hidden as they appear.
+  // The page changes as the user moves about: a closed video is reported, a Previous or Next button
+  // turning on or off is reported for the notification, and desktop-only parts are hidden as they appear.
   let scheduled = false
   new MutationObserver(() => {
     if (scheduled) {
@@ -139,7 +161,7 @@ export function installAndroid(): void {
       report()
       hideDesktopOnlyParts()
     })
-  }).observe(document.documentElement, { childList: true, subtree: true })
+  }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled'] })
 
   const link = window.FraiTubeNative.takeLink()
   if (link) {

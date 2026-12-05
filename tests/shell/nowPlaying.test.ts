@@ -22,7 +22,8 @@ import {
   reloadVideo,
   returnFromPip,
   startSeconds,
-  startSubtitles
+  startSubtitles,
+  videoSteps
 } from '../../packages/shell/src/renderer/modules/watch/nowPlaying'
 
 function video(videoId: string): VideoPlayback {
@@ -100,6 +101,22 @@ describe('the PiP button', () => {
     expect(canGoBackFromPip('/watch/bbbbbbbbbbb', routeName)).toBe(false)
     expect(canGoBackFromPip(null, routeName)).toBe(false)
     expect(canGoBackFromPip(undefined, routeName)).toBe(false)
+  })
+})
+
+describe('the Previous and Next buttons on a phone\'s video', () => {
+  const routeName = (path: string): string => (path.startsWith('/watch/') ? 'watch' : 'subscriptions')
+
+  it('lead back only when the page before is a video', () => {
+    expect(videoSteps('/watch/bbbbbbbbbbb', routeName, undefined).previous).toBe(true)
+    expect(videoSteps('/subscriptions', routeName, undefined).previous).toBe(false)
+    expect(videoSteps(null, routeName, undefined).previous).toBe(false)
+    expect(videoSteps(undefined, routeName, undefined).previous).toBe(false)
+  })
+
+  it('lead to YouTube\'s next video only when YouTube lists one', () => {
+    expect(videoSteps(null, routeName, 'ccccccccccc').next).toBe('ccccccccccc')
+    expect(videoSteps(null, routeName, undefined).next).toBeUndefined()
   })
 })
 

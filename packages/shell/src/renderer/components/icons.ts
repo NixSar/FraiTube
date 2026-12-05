@@ -44,6 +44,12 @@ export const ICONS = {
   pause: [
     { d: 'M7 5h4v14H7zM13 5h4v14h-4z', fill: true }
   ],
+  previous: [
+    { d: 'M6 6h2v12H6zM9.5 12l8.5 6V6z', fill: true }
+  ],
+  next: [
+    { d: 'M6 18l8.5-6L6 6zM16 6h2v12h-2z', fill: true }
+  ],
   volume: [
     { d: 'M4 9h4l5-4v14l-5-4H4z', fill: true },
     { d: 'M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11' }

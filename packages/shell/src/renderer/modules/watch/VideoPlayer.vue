@@ -41,7 +41,7 @@ import { PlayerSettingKey, readDefaultQuality, startingQuality, SUBTITLE_DEFAULT
 import { categoryModes, SponsorBlockSettingKey } from '../../../shared/sponsorBlockSettings'
 import { bridgeFetch } from '../../net'
 import { bufferedForHandOver, HAND_OVER_WAIT_MS } from './handOver'
-import { historyVideoOf, markTroubled } from './nowPlaying'
+import { historyVideoOf, markTroubled, type VideoSteps } from './nowPlaying'
 import { startingSubtitleTrack } from './subtitleStart'
 import { setSetting, settings } from '../../settings'
 import { playerStatusText, TROUBLED_AFTER_MS } from './playerStatus'
@@ -60,6 +60,7 @@ const props = defineProps<{
   offPage?: boolean
   waitForHandOver?: boolean
   startSubtitles?: string
+  steps?: VideoSteps
 }>()
 /**
  * `pip`: the PiP button was pressed, after leaving full screen. `offPage` means the player is kept
@@ -68,8 +69,10 @@ const props = defineProps<{
  * says it can carry on from the other player, which `takeOver` does.
  * `startSubtitles` is the subtitle track a moved video brings, empty for off.
  * `ended`: the video played to its end.
+ * `steps`, given on a phone, puts Previous, Play or Pause and Next in the middle of the video;
+ * `previous` and `next` say those were pressed.
  */
-const emit = defineEmits<{ pip: []; readyToTakeOver: []; ended: [] }>()
+const emit = defineEmits<{ pip: []; readyToTakeOver: []; ended: []; previous: []; next: [] }>()
 
 /** Auto quality never goes below this height, even in a small window. */
 const MIN_AUTO_HEIGHT = 360
@@ -921,11 +924,16 @@ function onTouchEnd(): void {
   }
 }
 
-function onVideoClick(): void {
+/** Runs a tap's action, unless that tap only showed the hidden controls. */
+function unlessRevealingTap(action: () => void): void {
   if (performance.now() - controlsShownByTouchAt < TOUCH_CLICK_MS) {
     return
   }
-  togglePlay()
+  action()
+}
+
+function onVideoClick(): void {
+  unlessRevealingTap(togglePlay)
 }
 
 function onPointerOver(): void {
@@ -1296,6 +1304,50 @@ onBeforeUnmount(() => {
       </p>
     </div>
     <div
+      v-if="steps"
+      class="middle"
+      @dblclick.stop
+    >
+      <button
+        type="button"
+        class="middle-button"
+        title="Previous video"
+        aria-label="Previous video"
+        :disabled="!steps.previous"
+        @click="unlessRevealingTap(() => emit('previous'))"
+      >
+        <AppIcon
+          name="previous"
+          :size="28"
+        />
+      </button>
+      <button
+        type="button"
+        class="middle-button play"
+        :title="paused ? 'Play' : 'Pause'"
+        :aria-label="paused ? 'Play' : 'Pause'"
+        @click="unlessRevealingTap(togglePlay)"
+      >
+        <AppIcon
+          :name="paused ? 'play' : 'pause'"
+          :size="36"
+        />
+      </button>
+      <button
+        type="button"
+        class="middle-button"
+        title="Next video"
+        aria-label="Next video"
+        :disabled="!steps.next"
+        @click="unlessRevealingTap(() => emit('next'))"
+      >
+        <AppIcon
+          name="next"
+          :size="28"
+        />
+      </button>
+    </div>
+    <div
       class="controls"
       @dblclick.stop
       @focusin="onControlsFocusIn"
@@ -1600,9 +1652,54 @@ video {
   transition: opacity 0.2s;
 }
 
-.idle .controls {
+.idle .controls,
+.idle .middle {
   opacity: 0;
   pointer-events: none;
+}
+
+/*
+ * On a phone, Previous, Play or Pause and Next sit in the middle of the picture above the seek bar,
+ * shown with the controls. Only the buttons take taps; the rest of the picture still plays or pauses.
+ */
+.middle {
+  position: absolute;
+  inset-inline: 0;
+  inset-block: 0 88px;
+  display: flex;
+  gap: 24px;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+.middle-button {
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  block-size: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 50%);
+  color: #ffffff;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.idle .middle-button {
+  pointer-events: none;
+}
+
+.middle-button.play {
+  inline-size: 56px;
+  block-size: 56px;
+}
+
+.middle-button:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 .seek {
