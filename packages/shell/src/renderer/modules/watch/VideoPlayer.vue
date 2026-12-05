@@ -1268,7 +1268,7 @@ onBeforeUnmount(() => {
       v-if="error"
       class="message error"
     >
-      {{ error }}
+      <span>{{ error }}</span>
     </p>
     <p
       v-else-if="status"
@@ -1646,6 +1646,13 @@ video {
   padding: 16px;
   text-align: center;
   pointer-events: none;
+}
+
+/* A dark box behind the text, so it reads over a bright picture. */
+.message > * {
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: rgb(0 0 0 / 70%);
 }
 
 .error {

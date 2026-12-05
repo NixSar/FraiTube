@@ -172,14 +172,13 @@ a.channel-link:hover .name {
   white-space: nowrap;
 }
 
-/* Very narrow: tighter buttons, so likes, Reload and Share still fit on one line. */
+/* Very narrow: less room between and inside, so the likes and the icon buttons still fit on one line. */
 @container (width < 400px) {
   .end {
     gap: 6px;
   }
 
-  .likes,
-  .end :deep(.action) {
+  .likes {
     padding-inline: 10px;
   }
 }

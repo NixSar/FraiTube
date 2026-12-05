@@ -5,8 +5,12 @@ import {
   feedTypes,
   MAX_TITLE_FILTER_LENGTH,
   type FeedDate,
-  type FeedFilters
+  type FeedFilters,
+  type FeedWatched
 } from './feedFilters'
+
+/** What the watched dropdown calls "All", which alone in a row of dropdowns would not say all of what. */
+const ANY_WATCHED_LABEL = 'All videos'
 
 const props = defineProps<{
   filters: FeedFilters
@@ -45,11 +49,11 @@ function update(change: Partial<FeedFilters>): void {
           </button>
         </div>
         <span
-          class="divider"
+          class="divider wide-only"
           aria-hidden="true"
         />
         <div
-          class="chips"
+          class="chips wide-only"
           role="group"
           aria-label="Watched"
         >
@@ -67,6 +71,20 @@ function update(change: Partial<FeedFilters>): void {
         </div>
       </div>
       <div class="fields">
+        <select
+          class="field watched"
+          aria-label="Watched"
+          :value="filters.watched"
+          @change="update({ watched: ($event.target as HTMLSelectElement).value as FeedWatched })"
+        >
+          <option
+            v-for="option in FEED_WATCHED"
+            :key="option.value"
+            :value="option.value"
+          >
+            {{ option.value === 'all' ? ANY_WATCHED_LABEL : option.label }}
+          </option>
+        </select>
         <select
           class="field date"
           aria-label="Date"
@@ -223,22 +241,28 @@ function update(change: Partial<FeedFilters>): void {
   }
 }
 
-/* Narrow, as on phones: the chips scroll sideways in their row; Date and Channel share a row and Title has its own. */
+/* The watched filter as a dropdown, which only the narrow layout shows in place of its chips. */
+.watched {
+  display: none;
+}
+
+/*
+ * Narrow, as on phones: the type chips have the first row; the watched filter is a dropdown beside
+ * Date, and Channel and Title share the row under them.
+ */
 @container (width < 560px) {
-  .chip-row {
-    overflow-x: auto;
-    scrollbar-width: none;
-    padding-block-end: 2px;
+  .wide-only {
+    display: none;
+  }
+
+  .watched {
+    display: block;
   }
 
   .fields {
     display: grid;
     flex: none;
     grid-template-columns: 1fr 1fr;
-  }
-
-  .title {
-    grid-column: 1 / -1;
   }
 }
 </style>

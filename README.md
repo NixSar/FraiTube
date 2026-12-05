@@ -1,6 +1,6 @@
 # FraiTube
 
-**FraiTube is an app for watching YouTube videos on Windows, Linux and Android, without an account and in sync on all your devices.** Your subscriptions, history, favorites and watch positions live on your own devices and follow you from one to the next.
+**FraiTube is an app for watching YouTube videos on Windows, Linux and Android, without an account and in sync on all your devices.** Your subscriptions, history, favorites, playlists and watch positions live on your own devices and follow you from one to the next.
 
 **[Download FraiTube for Windows, Linux and Android](https://github.com/NixSar/FraiTube/releases/latest)**
 
@@ -10,7 +10,7 @@
 
 **Pause a video on your computer and pick it up at the same second on your phone.** Subscribe to a channel on one device and find its new videos on all of them.
 
-FraiTube syncs your **subscriptions, history, watch positions, favorites, search history and settings**. The sync files go where you choose: a **shared folder** kept by Syncthing or a cloud service, a **WebDAV** address such as a Nextcloud account or a home server, or **any cloud storage through rclone**.
+FraiTube syncs your **subscriptions, history, watch positions, favorites, playlists, search history and settings**. The sync files go where you choose: a **shared folder** kept by Syncthing or a cloud service, a **WebDAV** address such as a Nextcloud account or a home server, or **any cloud storage through rclone**.
 
 Once that place is set, FraiTube syncs when it starts, every 5 to 60 minutes while it is open, when you close it, or manually.
 
@@ -35,6 +35,7 @@ The developer uses it as their primary way to watch YouTube, so you can rest ass
 - **Subscriptions without an account**, with new videos fetched every hour or at an interval of up to 24 hours that you choose, or only when you press Refresh, and **filters** for videos or live streams, unwatched or in progress, date, channel and title.
 - **History** that remembers where you stopped, with progress shown on every video card and **Continue watching** for unfinished videos.
 - **Favorites** for the videos you want to keep at hand.
+- **Playlists**: open YouTube playlists from search, a channel's Playlists tab or a pasted link, save them, make your own, and play through any of them with Previous and Next.
 - **Search history** under the search box, which syncs and can be turned off or cleared in Settings.
 - **Picture-in-picture** in its own always-on-top window.
 - **As many windows** as you like.
@@ -65,7 +66,7 @@ Get the latest version from the [Releases page](https://github.com/NixSar/FraiTu
 
 ## Android
 
-FraiTube for Android runs on phones and tablets with Android 11 or newer. It has the same screens as the desktop app, sized for touch, and the same subscriptions, history, favorites, imports and backups. A backup made on one opens on the other.
+FraiTube for Android runs on phones and tablets with Android 11 or newer. It has the same screens as the desktop app, sized for touch, and the same subscriptions, history, favorites, playlists, imports and backups. A backup made on one opens on the other.
 
 It syncs through a folder you pick on the phone or through a WebDAV address; rclone is on Windows and Linux. The WebDAV password is kept encrypted on the phone.
 

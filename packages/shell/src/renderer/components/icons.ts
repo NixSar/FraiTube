@@ -92,6 +92,16 @@ export const ICONS = {
   pip: [
     { d: 'M4.5 4.5h15a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-15a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z' },
     { d: 'M13 11h6a1 1 0 0 1 1 1v4a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1z', fill: true }
+  ],
+  reload: [
+    { d: 'M19.4 14.5a8 8 0 1 1-1.9-8.2L20 10' },
+    { d: 'M20 5v5h-5' }
+  ],
+  add: [
+    { d: 'M12 5v14M5 12h14' }
+  ],
+  share: [
+    { d: 'M13 5l7 6-7 6v-4c-5 0-8 1.5-9 5 0-6 3-9.5 9-9.5z' }
   ]
 } satisfies Record<string, IconPath[]>
 

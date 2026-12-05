@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { formatClock } from '../../../shared/history'
+import AppIcon from '../../components/AppIcon.vue'
 import { controls, historyVideoOf, playback, reloadVideo } from './nowPlaying'
 import { embedLink, watchLink } from './shareLinks'
 import { videoToAdd } from '../playlists/store'
@@ -114,18 +115,22 @@ onBeforeUnmount(() => {
 <template>
   <button
     type="button"
-    class="action"
+    class="action icon"
+    aria-label="Reload"
+    title="Reload"
     @click="reloadVideo"
   >
-    Reload
+    <AppIcon name="reload" />
   </button>
   <button
     v-if="playback?.videoId === videoId"
     type="button"
-    class="action"
+    class="action icon"
+    aria-label="Add to playlist"
+    title="Add to playlist"
     @click="addToPlaylist"
   >
-    Add to playlist
+    <AppIcon name="add" />
   </button>
   <div
     ref="share"
@@ -133,12 +138,14 @@ onBeforeUnmount(() => {
   >
     <button
       type="button"
-      class="action"
+      class="action icon"
+      aria-label="Share"
+      title="Share"
       aria-haspopup="menu"
       :aria-expanded="open"
       @click="toggleMenu"
     >
-      Share
+      <AppIcon name="share" />
     </button>
     <div
       v-if="open"
@@ -188,6 +195,14 @@ onBeforeUnmount(() => {
   font: inherit;
   white-space: nowrap;
   cursor: pointer;
+}
+
+/* A round button that shows an icon; its name is its tooltip and label. */
+.action.icon {
+  display: grid;
+  place-items: center;
+  padding: 6px;
+  border-radius: 50%;
 }
 
 .action:hover {
