@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 - 2026-12-05
+
+- Playlists: open YouTube playlists from search, channel pages and links, save them, and make your own. A playlist plays through in order, with Previous and Next on the player, in picture-in-picture and in the phone's notification. Playlists sync.
+- The Android app checks for a new version, downloads it from GitHub and installs it after you agree.
+- A video that stalls or is refused by YouTube reconnects sooner and keeps playing what is buffered, and says when YouTube is limiting the connection.
+- New videos loads 8 channels at a time and skips a channel feed that does not exist for a day.
+- Reload, Add to playlist and Share on the watch page are icon buttons, so they fit on narrow screens.
+- Messages over the video have a dark background, so they read over a bright picture.
+- On narrow screens, the watched filter of New videos is a dropdown, so the whole filter bar fits.
+
 ## 1.1.0 - 2026-12-05
 
 - Perhaps This Next: YouTube's next videos, listed beside the video. When a video ends, the next one plays; a setting turns this off.
