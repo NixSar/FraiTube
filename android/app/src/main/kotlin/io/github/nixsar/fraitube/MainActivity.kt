@@ -44,6 +44,7 @@ class MainActivity : Activity() {
     private lateinit var fileChooser: FileChooser
     private lateinit var playerWindow: PlayerWindow
     private lateinit var syncPort: SyncPort
+    private lateinit var updates: AppUpdates
 
     @Volatile
     private var pendingLink: String? = null
@@ -79,6 +80,9 @@ class MainActivity : Activity() {
         files = OneTimeFiles(cacheDir)
         fileChooser = FileChooser(this, files, ::deliver)
         syncPort = SyncPort(this, ::deliver)
+        updates = AppUpdates(this, ::deliver) { received ->
+            runOnUiThread { webView.evaluateJavascript("window.fraitubeUpdateProgress && window.fraitubeUpdateProgress($received)", null) }
+        }
 
         // The link the app was opened with is handed to the page once, not again when Android rebuilds the screen.
         if (savedInstanceState == null) {
@@ -103,6 +107,7 @@ class MainActivity : Activity() {
                 return when {
                     path.startsWith(NET_PATH) -> requests.answer(path.removePrefix(NET_PATH))
                     path.startsWith(SPONSOR_PATH) -> sponsorRequests.answer(path.removePrefix(SPONSOR_PATH))
+                    path.startsWith(UPDATE_PATH) -> updates.requests.answer(path.removePrefix(UPDATE_PATH))
                     path.startsWith(FILE_PATH) -> files.answer(path.removePrefix(FILE_PATH))
                     else -> assetResponse(this@MainActivity, path)
                 }
@@ -169,7 +174,8 @@ class MainActivity : Activity() {
         }
 
         if (savedInstanceState == null) {
-            webView.loadUrl(START_PAGE)
+            // The update notification's tap opens the About page.
+            webView.loadUrl(if (intent?.action == AppUpdates.ACTION_SHOW_UPDATES) "$START_PAGE#/about" else START_PAGE)
         } else {
             webView.restoreState(savedInstanceState)
         }
@@ -233,9 +239,13 @@ class MainActivity : Activity() {
         playerWindow.onPictureInPictureChanged(isInPictureInPictureMode)
     }
 
-    /** A YouTube link opened or shared while the app runs goes straight to the page. */
+    /** A YouTube link opened or shared while the app runs goes straight to the page, and the update notification's tap opens the About page. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.action == AppUpdates.ACTION_SHOW_UPDATES) {
+            webView.evaluateJavascript("window.location.hash = '/about'", null)
+            return
+        }
         val link = linkOf(intent) ?: return
         webView.evaluateJavascript("window.fraitubeAndroid && window.fraitubeAndroid.openLink(${JSONObject.quote(link)})", null)
     }
@@ -271,6 +281,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         unregisterReceiver(playbackReceiver)
+        updates.release()
         playerWindow.release()
         if (!pageLost) {
             hidden.destroy()
@@ -412,6 +423,23 @@ class MainActivity : Activity() {
             }
         }
 
+        @JavascriptInterface
+        fun updateRequest(details: String, bodyBase64: String): String = updates.requests.register(details, bodyBase64)
+
+        /** Downloads a FraiTube release file from GitHub, kept only when its SHA-256 matches. */
+        @JavascriptInterface
+        fun downloadUpdate(callId: String, url: String, size: String, sha256: String) = updates.download(callId, url, size, sha256)
+
+        /** Hands the downloaded file to Android's installer. */
+        @JavascriptInterface
+        fun installUpdate(callId: String) = updates.install(callId)
+
+        /** Shows the notification that a newer version is out. */
+        @JavascriptInterface
+        fun notifyUpdate(version: String) {
+            runOnUiThread { updates.notify(version) }
+        }
+
         /** Loads the app's page anew, for example over a restored database. */
         @JavascriptInterface
         fun reload() {
@@ -424,6 +452,7 @@ class MainActivity : Activity() {
         const val APP_HOST = "app.fraitube.invalid"
         const val NET_PATH = "/_net/"
         const val SPONSOR_PATH = "/_sb/"
+        const val UPDATE_PATH = "/_up/"
         const val FILE_PATH = "/_file/"
         const val START_PAGE = "https://$APP_HOST/index.html"
 

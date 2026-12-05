@@ -104,6 +104,13 @@ describe('the installer for a system and processor', () => {
     expect(isInstallerFor('linux', 'arm64', 'FraiTube-0.9.6-x86_64.AppImage')).toBe(false)
   })
 
+  it('is the APK on Android, for every processor', () => {
+    expect(isInstallerFor('android', 'all', 'FraiTube-1.1.0.apk')).toBe(true)
+    expect(isInstallerFor('android', 'all', 'FraiTube-1.1.0-setup.exe')).toBe(false)
+    expect(isInstallerFor('android', 'all', 'FraiTube-1.1.0.apk.idsig')).toBe(false)
+    expect(isInstallerFor('win32', 'x64', 'FraiTube-1.1.0.apk')).toBe(false)
+  })
+
   it('has none for another system or processor', () => {
     expect(isInstallerFor('darwin', 'arm64', 'FraiTube-0.9.6.dmg')).toBe(false)
     expect(isInstallerFor('win32', 'ia32', 'FraiTube-0.9.6-setup.exe')).toBe(false)
@@ -139,6 +146,12 @@ describe('readRelease', () => {
     expect(readRelease(reply(), 'linux', 'x64')?.file?.name).toBe('FraiTube-0.9.6-x86_64.AppImage')
     expect(readRelease(reply(), 'win32', 'arm64')?.file?.name).toBe('FraiTube-0.9.6-setup-arm64.exe')
     expect(readRelease(reply(), 'linux', 'arm64')?.file?.name).toBe('FraiTube-0.9.6-aarch64.AppImage')
+  })
+
+  it('reads the APK on Android', () => {
+    const release = readRelease(reply({ assets: [asset('FraiTube-0.9.6-setup.exe'), asset('FraiTube-0.9.6.apk')] }), 'android', 'all')
+    expect(release?.file?.name).toBe('FraiTube-0.9.6.apk')
+    expect(release?.file?.url).toBe('https://github.com/NixSar/FraiTube/releases/download/v0.9.6/FraiTube-0.9.6.apk')
   })
 
   it('has no file for ARM64 in a release with only x64 files', () => {

@@ -15,12 +15,6 @@ html.fraitube-android .past-searches {
   inset-block-start: 60px;
 }
 
-/* The app store delivers updates, so the About page shows no update check. */
-html.fraitube-android .about-page .updates,
-html.fraitube-android .about-page h2:has(+ .updates) {
-  display: none;
-}
-
 /* A phone shows no data folder to open, so the About page leaves that part out. */
 html.fraitube-android .about-page .folder,
 html.fraitube-android .about-page p:has(+ .folder),

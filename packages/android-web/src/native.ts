@@ -78,6 +78,18 @@ export interface AppNative extends NativeRequests {
   confirm(callId: string, title: string, message: string, yesLabel: string): void
   /** Loads the app's page anew. */
   reload(): void
+  /** Registers a request to FraiTube's releases on GitHub; its answer is fetched like any other. */
+  updateRequest(details: string, bodyBase64: string): string
+  /**
+   * Downloads a release file of FraiTube from GitHub, of the given size in bytes as text, and keeps it
+   * only when its SHA-256 matches. Progress arrives through `fraitubeUpdateProgress`, and the answer
+   * through `fraitubeNativeResult`: an empty text, or the error.
+   */
+  downloadUpdate(callId: string, url: string, size: string, sha256: string): void
+  /** Hands the downloaded file to Android's installer. The answer arrives through `fraitubeNativeResult`: an empty text, or the error. */
+  installUpdate(callId: string): void
+  /** Shows the notification that a newer version is out; tapping it opens the About page. */
+  notifyUpdate(version: string): void
   /** Runs a task in the hidden page; the answer arrives through `fraitubeNativeResult`. */
   run(callId: string, kind: string, payload: string): void
 }
@@ -103,6 +115,8 @@ declare global {
     FraiTubeNative: AppNative
     FraiTubeHidden: HiddenNative
     fraitubeNativeResult: (callId: string, ok: boolean, value: string) => void
+    /** The bytes of an update download received so far. */
+    fraitubeUpdateProgress?: (received: number) => void
   }
 }
 

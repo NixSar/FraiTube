@@ -20,9 +20,13 @@ function openFolder(): void {
   window.fraitube.openDataFolder()
 }
 
-// The page checks for updates each time it opens.
+// The page checks for updates each time it opens. On a phone it checks only when asked, since F-Droid
+// marks an app that checks without the user asking.
 const { state: update, check } = useUpdates()
-check()
+const checksOnOpen = window.fraitube.phone !== true
+if (checksOnOpen) {
+  check()
+}
 </script>
 
 <template>
@@ -46,7 +50,7 @@ check()
       class="updates"
       aria-live="polite"
     >
-      <span v-if="update.status === 'checking' || update.status === 'idle'">Checking for updates</span>
+      <span v-if="update.status === 'checking' || (update.status === 'idle' && checksOnOpen)">Checking for updates</span>
       <span v-else-if="update.status === 'current'">You have the latest version.</span>
       <template v-else-if="update.status === 'available' && update.latest">
         <span>FraiTube {{ update.latest.version }} is available.</span>
@@ -67,7 +71,7 @@ check()
         :disabled="update.status === 'checking'"
         @click="check"
       >
-        Check again
+        {{ update.status === 'idle' ? 'Check for updates' : 'Check again' }}
       </button>
     </div>
 

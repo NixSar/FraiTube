@@ -34,7 +34,7 @@ export interface DownloadState {
   version?: string
   received: number
   total: number
-  /** What the downloaded file offers: installing on Windows, showing it in its folder on Linux. */
+  /** What the downloaded file offers: installing on Windows and Android, showing it in its folder on Linux. */
   action: 'install' | 'show'
   error?: string
 }
@@ -79,8 +79,14 @@ export function compareVersions(a: string, b: string): number {
   return first.preRelease < second.preRelease ? -1 : 1
 }
 
-/** The name of each installer, by system and processor: the setup on Windows, the AppImage on Linux. */
+/**
+ * The name of each installer, by system and processor: the setup on Windows, the AppImage on Linux,
+ * and on Android the APK, one file for every processor, asked for as 'all'.
+ */
 const INSTALLER_NAMES: Record<string, Record<string, RegExp>> = {
+  android: {
+    all: /^FraiTube-[\w.-]+\.apk$/
+  },
   win32: {
     x64: /^FraiTube-[\w.-]+-setup\.exe$/,
     arm64: /^FraiTube-[\w.-]+-setup-arm64\.exe$/

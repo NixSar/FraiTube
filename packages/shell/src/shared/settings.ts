@@ -34,6 +34,8 @@ export const SettingKey = {
   startPage: 'appearance.startPage',
   feedRefresh: 'subscriptions.refresh',
   checkUpdates: 'updates.checkOnStart',
+  checkUpdatesPhone: 'updates.checkOnStartPhone',
+  githubUpdatesAccepted: 'updates.githubAccepted',
   showShorts: 'shorts.show',
   dismissedUpdate: 'updates.dismissed',
   navCollapsed: 'appearance.navCollapsed',
@@ -79,6 +81,11 @@ export const shellSettings: SettingsSection = {
     { key: SettingKey.checkUpdates, label: 'Check for updates when FraiTube starts', type: 'boolean', default: true },
     { key: SettingKey.showShorts, label: 'Show Shorts', group: 'Content', type: 'boolean', default: false },
     { key: SettingKey.feedRefresh, label: 'Refresh New videos', group: 'Content', type: 'choice', options: FEED_REFRESH_CHOICES, default: '1' },
+    // The phone's own Check for updates when FraiTube starts. It is off until turned on and never syncs,
+    // since F-Droid marks an app that checks for updates by default.
+    { key: SettingKey.checkUpdatesPhone, label: 'Check for updates on start on this phone', type: 'boolean', default: false, local: true, hidden: true },
+    // Set once the phone's user agreed that updates from GitHub skip F-Droid's checks.
+    { key: SettingKey.githubUpdatesAccepted, label: 'Updates from GitHub accepted', type: 'boolean', default: false, local: true, hidden: true },
     // The version whose update banner was dismissed; the banner shows again for a newer one.
     { key: SettingKey.dismissedUpdate, label: 'Dismissed update', type: 'text', maxLength: 40, default: '', local: true, hidden: true },
     // Set with the button before the Back arrow: the side column shows its icons alone.

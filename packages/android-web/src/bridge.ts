@@ -38,15 +38,19 @@ import type { BackupStatus } from '../../shell/src/shared/backupSettings'
 import { PlayerSettingKey } from '../../shell/src/shared/playerSettings'
 import { noteVideoTitle } from './android'
 import { createBackupService } from './backup'
-import { awaitPicker, pickerOpen, runHidden } from './hiddenCalls'
+import { awaitNative, awaitPicker, pickerOpen, runHidden } from './hiddenCalls'
 import { createNativeFetch } from './native'
 import { createSyncService } from './sync'
+import { createUpdateService, phoneSettingKey } from './updates'
 
 /** Tables of every module the Android app has, as numbered upgrade steps. */
 const schemas: ModuleSchema[] = [settingsSchema, subscriptionsSchema, historySchema, favoritesSchema, searchHistorySchema, syncSchema]
 
 /** Longest time one SponsorBlock request may take. */
 const SPONSOR_TIMEOUT_MS = 10_000
+
+/** How long after the app opens the update check on start runs. */
+const START_CHECK_DELAY_MS = 5000
 
 /** A listener registration that never calls back, for events the Android app does not send. */
 function never(): () => void {
@@ -168,8 +172,32 @@ export function createBridge(): FraiTubeBridge {
   const backupStatusChanged = createEvent<[status: BackupStatus]>()
   const backup = createBackupService({ native, storage, schemas, chooseFile, announce: backupStatusChanged.announce })
 
-  const updateState: UpdateState = { status: 'idle', currentVersion: native.version() }
-  const downloadState: DownloadState = { status: 'idle', received: 0, total: 0, action: 'show' }
+  const updateStateChanged = createEvent<[state: UpdateState]>()
+  const updateDownloadChanged = createEvent<[download: DownloadState]>()
+  let onUpdateProgress: (received: number) => void = () => undefined
+  window.fraitubeUpdateProgress = (received) => onUpdateProgress(received)
+  const updates = createUpdateService({
+    version: native.version(),
+    settings,
+    // GitHub is reached through a route of its own, which reaches only FraiTube's releases.
+    fetch: createNativeFetch({ request: (details, body) => native.updateRequest(details, body) }, '/_up/'),
+    confirm: async (title, message, yesLabel) => await awaitNative((callId) => native.confirm(callId, title, message, yesLabel)) === 'yes',
+    async saveFile(file, onProgress) {
+      onUpdateProgress = onProgress
+      try {
+        await awaitNative((callId) => native.downloadUpdate(callId, file.url, String(file.size), file.sha256))
+      } finally {
+        onUpdateProgress = () => undefined
+      }
+    },
+    installFile: async () => {
+      await awaitNative((callId) => native.installUpdate(callId))
+    },
+    notify: (version) => native.notifyUpdate(version),
+    announceState: updateStateChanged.announce,
+    announceDownload: updateDownloadChanged.announce
+  })
+  setTimeout(() => void updates.checkOnStart(), START_CHECK_DELAY_MS)
 
   const syncStatusChanged = createEvent<[status: SyncStatus]>()
   const sync = createSyncService({
@@ -181,8 +209,9 @@ export function createBridge(): FraiTubeBridge {
     announceStatus: syncStatusChanged.announce,
     announceChanges(changedKeys) {
       for (const key of changedKeys['settings'] ?? []) {
-        // The setting about a second window stays off on a phone, whatever value syncs in.
-        if (key === PlayerSettingKey.pipOnLeave) {
+        // The setting about a second window stays off on a phone, whatever value syncs in, and the
+        // phone's update check on start keeps its own value.
+        if (key === PlayerSettingKey.pipOnLeave || key === SettingKey.checkUpdates) {
           continue
         }
         try {
@@ -241,8 +270,13 @@ export function createBridge(): FraiTubeBridge {
     },
     refreshPoToken: async (videoId) => isVideoId(videoId) ? youtube.refreshPoToken(videoId) : refuse(),
     // Moving a video to a second window on leaving its page does not exist on a phone, so that
-    // setting always reads as off here, whatever the synced value is.
-    getSettings: async () => ({ ...settings.getAll(), [PlayerSettingKey.pipOnLeave]: false }),
+    // setting always reads as off here, whatever the synced value is. The update check on start
+    // shows the phone's own value.
+    getSettings: async () => ({
+      ...settings.getAll(),
+      [PlayerSettingKey.pipOnLeave]: false,
+      [SettingKey.checkUpdates]: settings.get(SettingKey.checkUpdatesPhone)
+    }),
     async setSetting(key, value) {
       if (typeof key !== 'string') {
         refuse()
@@ -250,7 +284,7 @@ export function createBridge(): FraiTubeBridge {
       if (key === PlayerSettingKey.pipOnLeave) {
         return
       }
-      settingChanged.announce(key, settings.set(key, value))
+      settingChanged.announce(key, settings.set(phoneSettingKey(key), value))
     },
     onSettingChanged: settingChanged.listen,
     search: async (request) => isSearchRequest(request)
@@ -399,12 +433,12 @@ export function createBridge(): FraiTubeBridge {
     onSearchHistoryChanged: searchHistoryChanged.listen,
     getAppInfo: async () => ({ version: native.version(), dataFolder: '' }),
     openDataFolder: () => undefined,
-    getUpdateState: async () => ({ state: updateState, download: downloadState }),
-    checkForUpdates: async () => updateState,
-    downloadUpdate: async () => downloadState,
-    installUpdate: async () => undefined,
-    onUpdateStateChanged: never,
-    onUpdateDownloadChanged: never,
+    getUpdateState: async () => ({ state: updates.state(), download: updates.download() }),
+    checkForUpdates: () => updates.check(),
+    downloadUpdate: () => updates.startDownload(),
+    installUpdate: () => updates.install(),
+    onUpdateStateChanged: updateStateChanged.listen,
+    onUpdateDownloadChanged: updateDownloadChanged.listen,
     async getSponsorSegments(videoId) {
       if (!isVideoId(videoId)) {
         refuse()
