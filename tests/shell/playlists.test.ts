@@ -38,11 +38,12 @@ const dir = join(TEST_DATA_DIR, 'playlists')
 const opened: Storage[] = []
 const files: string[] = []
 
-function open(): Storage {
+/** A fresh database; `now` is its clock for change times, the real one when left out. */
+function open(now?: () => number): Storage {
   mkdirSync(dir, { recursive: true })
   const file = join(dir, `${randomUUID()}.db`)
   files.push(file)
-  const storage = openStorage(file, [playlistsSchema])
+  const storage = openStorage(file, [playlistsSchema], now ? { now } : {})
   opened.push(storage)
   return storage
 }
@@ -186,14 +187,16 @@ describe('createPlaylistsStore', () => {
   })
 
   it('writes only the videos whose place a move changes', () => {
-    const storage = open()
+    // The database's clock is set here, so the adds and the move never share a change time.
+    let clock = 1000
+    const storage = open(() => clock)
     const playlists = store(storage)
     const { id } = playlists.create('List')
     for (const entry of [a, b, c]) playlists.add(id, entry)
     const items = storage.records<PlaylistVideo>('playlist_items')
-    const before = Math.max(...items.changesSince(0).map((record) => record.changedAt))
+    clock = 2000
     playlists.move(id, c.videoId, -1)
-    expect(items.changesSince(before).map((record) => record.key).sort()).toEqual([`${id}/${b.videoId}`, `${id}/${c.videoId}`])
+    expect(items.changesSince(1999).map((record) => record.key).sort()).toEqual([`${id}/${b.videoId}`, `${id}/${c.videoId}`])
   })
 
   it('removes the videos a merge left without their playlist, and no others', () => {
