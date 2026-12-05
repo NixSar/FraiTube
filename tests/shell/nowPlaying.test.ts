@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { VideoDetails, VideoPlayback } from '../../packages/youtube/src/types'
+import { queue } from '../../packages/shell/src/renderer/modules/playlists/queue'
 import {
   canGoBackFromPip,
   closeVideo,
@@ -131,6 +132,21 @@ describe('handing a video to the PiP window', () => {
     expect(openPip).toHaveBeenCalledExactlyOnceWith('aaaaaaaaaaa', 347.141, 'a.en')
     expect(handingOff.value).toBe(true)
     expect(playback.value?.videoId).toBe('aaaaaaaaaaa')
+  })
+
+  it('passes the playlist the video plays through to the PiP window', async () => {
+    stubBridge((videoId) => Promise.resolve(video(videoId)))
+    const openPip = vi.fn()
+    Object.assign(window.fraitube, { openPip })
+    await openVideo('aaaaaaaaaaa')
+    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 12, playheadSeconds: () => 12.5, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '' }
+    queue.value = { playlistId: 'PLabcdefghijklmnopqrstuvwxyz012345', title: 'Lectures', videos: [], loading: false, error: '' }
+    try {
+      expect(handOffToPip()).toBe(true)
+      expect(openPip).toHaveBeenCalledExactlyOnceWith('aaaaaaaaaaa', 12.5, '', 'PLabcdefghijklmnopqrstuvwxyz012345')
+    } finally {
+      queue.value = undefined
+    }
   })
 
   it('stops the video here after 15 seconds when the PiP window never takes over', async () => {

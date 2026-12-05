@@ -24,6 +24,8 @@ const props = defineProps<{
   menuItems?: VideoMenuItem[]
   /** A short: its watch page marks it as one in History and Favorites. */
   short?: boolean
+  /** The playlist the card belongs to: its watch page plays on through that playlist. */
+  list?: string
 }>()
 
 const detailsText = computed(() => cardDetails(props.details))
@@ -42,7 +44,7 @@ function openMenu(event: MouseEvent): void {
   >
     <RouterLink
       class="link"
-      :to="{ name: 'watch', params: { videoId }, query: short ? { short: '1' } : {} }"
+      :to="{ name: 'watch', params: { videoId }, query: { ...(short && { short: '1' }), ...(list && { list }) } }"
     >
       <div class="thumbnail">
         <img

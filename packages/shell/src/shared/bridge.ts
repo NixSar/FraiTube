@@ -6,6 +6,9 @@ import type {
   ChannelVideosRequest,
   CommentPage,
   CommentsRequest,
+  PlaylistInfo,
+  PlaylistPage,
+  PlaylistRequest,
   SearchPage,
   SearchRequest,
   StreamingReload,
@@ -17,9 +20,11 @@ import type { BackupStatus } from './backupSettings'
 import type { Favorite } from './favorites'
 import type { HistoryEntry, HistoryImportSummary, HistoryVideo } from './history'
 import type { HandOver } from './pip'
+import type { MoveDirection, PlaylistSummary, PlaylistVideo, StoredPlaylist } from './playlists'
 import type { PastSearch } from './searchHistory'
 import type { RcloneRemotes, SyncStatus } from './syncSettings'
 import type { DownloadState, UpdateState } from './updates'
+import { isUuid } from './uuid'
 
 /** IPC channel names shared by the main process and the preload script. */
 export const IpcChannel = {
@@ -34,6 +39,7 @@ export const IpcChannel = {
   search: 'youtube:search',
   searchSuggestions: 'youtube:search-suggestions',
   channelVideos: 'youtube:channel-videos',
+  playlist: 'youtube:playlist',
   captions: 'youtube:captions',
   comments: 'youtube:comments',
   reloadStreaming: 'youtube:reload-streaming',
@@ -59,6 +65,16 @@ export const IpcChannel = {
   addFavorite: 'favorites:add',
   removeFavorite: 'favorites:remove',
   favoritesChanged: 'favorites:changed',
+  listPlaylists: 'playlists:list',
+  createPlaylist: 'playlists:create',
+  renamePlaylist: 'playlists:rename',
+  removePlaylist: 'playlists:remove',
+  savePlaylist: 'playlists:save',
+  listPlaylistVideos: 'playlists:videos',
+  addToPlaylist: 'playlists:add',
+  removeFromPlaylist: 'playlists:remove-video',
+  movePlaylistVideo: 'playlists:move',
+  playlistsChanged: 'playlists:changed',
   listSearchHistory: 'search-history:list',
   addSearch: 'search-history:add',
   removeSearch: 'search-history:remove',
@@ -145,6 +161,8 @@ export interface FraiTubeBridge {
   getSearchSuggestions?(text: string): Promise<string[]>
   /** A channel and its videos newest first, or its videos that match a search, or the next page of either. */
   getChannelVideos(request: ChannelVideosRequest): Promise<ChannelVideosPage>
+  /** A YouTube playlist and its videos in the playlist's order, or the next page of them. */
+  getPlaylist(request: PlaylistRequest): Promise<PlaylistPage>
   /** Loads one subtitle track of a video that was loaded with getPlayback. */
   getCaptions(videoId: string, trackId: string): Promise<CaptionCue[]>
   /** Loads comments, more comments or replies of a video loaded with getPlayback or getVideoDetails. */
@@ -190,6 +208,27 @@ export interface FraiTubeBridge {
   removeFavorite(videoId: string): Promise<void>
   /** Calls the listener whenever the favorites change in any window. Returns a function that stops listening. */
   onFavoritesChanged(listener: () => void): () => void
+  /** Every stored playlist by name: the user's own and the saved YouTube ones. */
+  listPlaylists(): Promise<PlaylistSummary[]>
+  /** Makes one of the user's own playlists, empty; every open window then hears of the change. */
+  createPlaylist(name: string): Promise<StoredPlaylist>
+  renamePlaylist(playlistId: string, name: string): Promise<void>
+  /** Removes a stored playlist, and with one of the user's own its videos. */
+  removePlaylist(playlistId: string): Promise<void>
+  /** Saves a YouTube playlist, so the Playlists page lists it. */
+  savePlaylist(info: PlaylistInfo): Promise<void>
+  /** The videos of one of the user's own playlists, in their order. */
+  listPlaylistVideos(playlistId: string): Promise<PlaylistVideo[]>
+  /** Adds a video to the end of one of the user's own playlists. */
+  addToPlaylist(playlistId: string, video: HistoryVideo): Promise<void>
+  removeFromPlaylist(playlistId: string, videoId: string): Promise<void>
+  /**
+   * Moves a video toward the start (-1) or the end (1) of its playlist, past the next video the page
+   * shows: the given videos are the ones it hides, which the move steps over.
+   */
+  movePlaylistVideo(playlistId: string, videoId: string, direction: MoveDirection, hidden?: string[]): Promise<void>
+  /** Calls the listener whenever stored playlists or their videos change in any window or through sync. Returns a function that stops listening. */
+  onPlaylistsChanged(listener: () => void): () => void
   /** The kept searches, newest first. */
   listSearchHistory(): Promise<PastSearch[]>
   /** Saves a search as the newest while Remember searches is on; every open window then hears of the change. */
@@ -220,23 +259,25 @@ export interface FraiTubeBridge {
   onPauseRequested(listener: () => void): () => void
   /**
    * Plays the video in the PiP window from the given second, replacing the video playing there,
-   * with the given subtitle track on, or subtitles off when it is empty.
+   * with the given subtitle track on, or subtitles off when it is empty. A video playing through a
+   * playlist names it, and the PiP window plays on through that playlist.
    */
-  openPip(videoId: string, seconds: number, subtitles: string): void
+  openPip(videoId: string, seconds: number, subtitles: string, list?: string): void
   /** Closes the PiP window; its video saves where it stopped. */
   closePip(): void
   /**
    * From the PiP window: its video opens on the watch page of the app window it came from, and the
-   * PiP window keeps playing until that page takes over. Its subtitle track, or empty for off, comes along.
+   * PiP window keeps playing until that page takes over. Its subtitle track, or empty for off, and
+   * the playlist it plays through come along.
    */
-  pipBack(videoId: string, seconds: number, subtitles: string): void
+  pipBack(videoId: string, seconds: number, subtitles: string, list?: string): void
   /** From the PiP window: moves it by the given number of pixels. */
   movePip(dx: number, dy: number): void
   /**
    * Calls the listener when the PiP window's video comes back to this window, with its subtitle
-   * track, empty for off. Returns a function that stops listening.
+   * track, empty for off, and the playlist it plays through. Returns a function that stops listening.
    */
-  onPipReturned(listener: (videoId: string, seconds: number, subtitles: string) => void): () => void
+  onPipReturned(listener: (videoId: string, seconds: number, subtitles: string, list?: string) => void): () => void
   /**
    * From a player that has loaded and buffered a video moving between this window and the PiP window:
    * stops the player still playing it and returns the exact second it reached and whether it was
@@ -317,9 +358,8 @@ export function isProxyRequest(value: unknown): value is ProxyRequest {
 /** Longest search query accepted from a page. */
 export const MAX_QUERY_LENGTH = 200
 
-const SEARCH_FILTERS = new Set(['all', 'videos', 'live', 'channels', 'shorts'])
-const CHANNEL_TABS = new Set(['videos', 'shorts'])
-const CONTINUATION = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+const SEARCH_FILTERS = new Set(['all', 'videos', 'live', 'channels', 'shorts', 'playlists'])
+const CHANNEL_TABS = new Set(['videos', 'shorts', 'playlists'])
 
 export function isSearchRequest(value: unknown): value is SearchRequest {
   if (typeof value !== 'object' || value === null) {
@@ -330,7 +370,7 @@ export function isSearchRequest(value: unknown): value is SearchRequest {
     request.query.trim().length > 0 &&
     request.query.length <= MAX_QUERY_LENGTH &&
     typeof request.filter === 'string' && SEARCH_FILTERS.has(request.filter) &&
-    (request.continuation === undefined || (typeof request.continuation === 'string' && CONTINUATION.test(request.continuation)))
+    (request.continuation === undefined || isUuid(request.continuation))
 }
 
 /** A typed text to get search suggestions for: any text up to MAX_QUERY_LENGTH characters. */
@@ -340,7 +380,7 @@ export function isSuggestionText(value: unknown): value is string {
 
 /**
  * The channel ID is checked separately; a search query is not blank and not too long, the tab is
- * Videos or Shorts, and the continuation is an ID the main process handed out.
+ * Videos, Shorts or Playlists, and the continuation is an ID the main process handed out.
  */
 export function isChannelVideosRequest(value: unknown): value is ChannelVideosRequest {
   if (typeof value !== 'object' || value === null) {
@@ -350,7 +390,17 @@ export function isChannelVideosRequest(value: unknown): value is ChannelVideosRe
   return typeof request.channelId === 'string' &&
     (request.query === undefined || (typeof request.query === 'string' && request.query.trim().length > 0 && request.query.length <= MAX_QUERY_LENGTH)) &&
     (request.tab === undefined || (typeof request.tab === 'string' && CHANNEL_TABS.has(request.tab))) &&
-    (request.continuation === undefined || (typeof request.continuation === 'string' && CONTINUATION.test(request.continuation)))
+    (request.continuation === undefined || isUuid(request.continuation))
+}
+
+/** The playlist ID is checked separately; the continuation is an ID the main process handed out. */
+export function isPlaylistRequest(value: unknown): value is PlaylistRequest {
+  if (typeof value !== 'object' || value === null) {
+    return false
+  }
+  const request = value as Partial<PlaylistRequest>
+  return typeof request.playlistId === 'string' &&
+    (request.continuation === undefined || isUuid(request.continuation))
 }
 
 const COMMENT_SORTS = new Set(['top', 'newest'])
@@ -363,7 +413,7 @@ export function isCommentsRequest(value: unknown): value is CommentsRequest {
   const request = value as Partial<CommentsRequest>
   return typeof request.videoId === 'string' &&
     typeof request.sort === 'string' && COMMENT_SORTS.has(request.sort) &&
-    (request.continuation === undefined || (typeof request.continuation === 'string' && CONTINUATION.test(request.continuation)))
+    (request.continuation === undefined || isUuid(request.continuation))
 }
 
 /** Longest caption track ID accepted from a page. */

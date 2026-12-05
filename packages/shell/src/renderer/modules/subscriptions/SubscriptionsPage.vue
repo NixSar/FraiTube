@@ -11,6 +11,7 @@ import VideoGrid from '../../components/VideoGrid.vue'
 import { usePaging } from '../../components/paging'
 import { playInNewWindowItem, type VideoMenuItem } from '../../components/videoMenu'
 import { useFavoriteMenuItem } from '../favorites/store'
+import { addToPlaylistItem } from '../playlists/store'
 import { useHistoryEntries, useWatchedMenuItem, useWatchProgress } from '../history/progress'
 import FeedFilterBar from './FeedFilterBar.vue'
 import { DEFAULT_FEED_FILTERS, feedChannels, feedFiltersQuery, filterFeed, hasActiveFilters, readFeedFilters, type FeedFilters } from './feedFilters'
@@ -48,7 +49,7 @@ function menuItems(video: FeedVideo): VideoMenuItem[] {
     durationSeconds: 0,
     ...(video.short ? { short: true } : {})
   }
-  return [playInNewWindowItem(video.id, video.short), watchedItem(details), favoriteItem(details)]
+  return [playInNewWindowItem(video.id, video.short), watchedItem(details), favoriteItem(details), addToPlaylistItem(details)]
 }
 const showShorts = computed(() => shortsShown(settings[SettingKey.showShorts]))
 const route = useRoute()

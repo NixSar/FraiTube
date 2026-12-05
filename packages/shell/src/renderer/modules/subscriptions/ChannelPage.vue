@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { normalizeAvatar } from '@fraitube/subscriptions'
-import type { ChannelInfo, ChannelTab, VideoResult } from '@fraitube/youtube/types'
+import type { ChannelInfo, ChannelTab, PlaylistInfo, VideoResult } from '@fraitube/youtube/types'
 import { MAX_QUERY_LENGTH } from '../../../shared/bridge'
 import { SettingKey, shortsShown } from '../../../shared/settings'
 import { settings } from '../../settings'
@@ -12,6 +12,8 @@ import { cardBadge, cardDetails } from '../../components/videoCard'
 import { usePaging } from '../../components/paging'
 import { playInNewWindowItem, type VideoMenuItem } from '../../components/videoMenu'
 import { useFavoriteMenuItem } from '../favorites/store'
+import PlaylistCard from '../playlists/PlaylistCard.vue'
+import { addToPlaylistItem } from '../playlists/store'
 import { useWatchedMenuItem, useWatchProgress } from '../history/progress'
 import ChannelAvatar from './ChannelAvatar.vue'
 import SubscribeButton from './SubscribeButton.vue'
@@ -36,12 +38,18 @@ const { shown, hasMore, showMore } = usePaging(() => shownVideos.value, () => lo
 
 const TABS: { value: ChannelTab; label: string }[] = [
   { value: 'videos', label: 'Videos' },
-  { value: 'shorts', label: 'Shorts' }
+  { value: 'shorts', label: 'Shorts' },
+  { value: 'playlists', label: 'Playlists' }
 ]
+/** The tabs offered: Shorts only while Show Shorts is on. */
+const tabs = computed(() => TABS.filter((tab) => tab.value !== 'shorts' || showShorts.value))
+/** The channel's playlists, on the Playlists tab. */
+const playlists = ref<PlaylistInfo[]>([])
 
-/** The tab shown, kept in the address: Shorts only while Show Shorts is on and nothing is searched. */
+/** The tab shown, kept in the address: Videos while the channel is searched or the address names no tab offered. */
 function currentTab(): ChannelTab {
-  return route.query['tab'] === 'shorts' && showShorts.value && !currentQuery() ? 'shorts' : 'videos'
+  const tab = route.query['tab']
+  return !currentQuery() && tabs.value.some((offered) => offered.value === tab) ? (tab as ChannelTab) : 'videos'
 }
 
 /** A channel video's menu; its length is not read here, so it is saved as 0. */
@@ -54,7 +62,7 @@ function menuItems(video: VideoResult): VideoMenuItem[] {
     durationSeconds: 0,
     ...(video.isShort ? { short: true } : {})
   }
-  return [playInNewWindowItem(video.id, video.isShort), watchedItem(details), favoriteItem(details)]
+  return [playInNewWindowItem(video.id, video.isShort), watchedItem(details), favoriteItem(details), addToPlaylistItem(details)]
 }
 
 function currentChannelId(): string {
@@ -66,6 +74,15 @@ function currentChannelId(): string {
 function currentQuery(): string {
   const q = route.query['q']
   return typeof q === 'string' ? q.trim() : ''
+}
+
+/** What the page says when the channel has nothing to list. */
+function emptyText(): string {
+  if (currentQuery()) {
+    return 'No videos on this channel match the search.'
+  }
+  const tab = currentTab()
+  return tab === 'shorts' ? 'This channel has no shorts.' : tab === 'playlists' ? 'This channel has no playlists.' : 'This channel has no videos.'
 }
 
 const searchText = ref(currentQuery())
@@ -89,6 +106,7 @@ async function load(more: boolean): Promise<void> {
       channel.value = undefined
     }
     videos.value = []
+    playlists.value = []
     continuation.value = undefined
   }
   loading.value = true
@@ -97,7 +115,7 @@ async function load(more: boolean): Promise<void> {
     const page = await window.fraitube.getChannelVideos({
       channelId,
       ...(query && { query }),
-      ...(tab === 'shorts' && { tab }),
+      ...(tab !== 'videos' && { tab }),
       continuation: more ? continuation.value : undefined
     })
     if (id !== loadId.value) {
@@ -109,6 +127,8 @@ async function load(more: boolean): Promise<void> {
     }
     const seen = new Set(videos.value.map((video) => video.id))
     videos.value.push(...page.videos.filter((video) => !seen.has(video.id)))
+    const seenPlaylists = new Set(playlists.value.map((playlist) => playlist.id))
+    playlists.value.push(...(page.playlists ?? []).filter((playlist) => !seenPlaylists.has(playlist.id)))
     continuation.value = page.continuation
   } catch (cause) {
     if (id === loadId.value) {
@@ -165,13 +185,13 @@ watch(() => [route.params['channelId'], route.query['q'], currentTab()], () => {
     </header>
 
     <nav
-      v-if="channel && showShorts && !currentQuery()"
+      v-if="channel && !currentQuery()"
       class="tabs"
     >
       <RouterLink
-        v-for="tab in TABS"
+        v-for="tab in tabs"
         :key="tab.value"
-        :to="{ query: tab.value === 'shorts' ? { tab: 'shorts' } : {} }"
+        :to="{ query: tab.value === 'videos' ? {} : { tab: tab.value } }"
         replace
         class="tab"
         :class="{ active: currentTab() === tab.value }"
@@ -213,11 +233,25 @@ watch(() => [route.params['channelId'], route.query['q'], currentTab()], () => {
       </li>
     </VideoGrid>
 
+    <VideoGrid v-if="currentTab() === 'playlists' && playlists.length > 0">
+      <li
+        v-for="playlist in playlists"
+        :key="playlist.id"
+      >
+        <PlaylistCard
+          :playlist-id="playlist.id"
+          :title="playlist.title"
+          :thumbnail="playlist.thumbnail"
+          :details="[playlist.videoCountText]"
+        />
+      </li>
+    </VideoGrid>
+
     <p
-      v-if="!loading && !error && !continuation && channel && shownVideos.length === 0"
+      v-if="!loading && !error && !continuation && channel && shownVideos.length === 0 && playlists.length === 0"
       class="meta"
     >
-      {{ currentQuery() ? 'No videos on this channel match the search.' : currentTab() === 'shorts' ? 'This channel has no shorts.' : 'This channel has no videos.' }}
+      {{ emptyText() }}
     </p>
     <p
       v-if="loading"
@@ -231,7 +265,7 @@ watch(() => [route.params['channelId'], route.query['q'], currentTab()], () => {
       class="more"
       @click="load(true)"
     >
-      More videos
+      {{ currentTab() === 'playlists' ? 'More playlists' : 'More videos' }}
     </button>
   </div>
 </template>

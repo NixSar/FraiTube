@@ -3,6 +3,7 @@ import { normalizeAvatar } from '@fraitube/subscriptions'
 import { videoDetailsOf, type VideoDetails, type VideoPlayback } from '@fraitube/youtube/types'
 import { MAX_HISTORY_CHANNEL_NAME_LENGTH, MAX_HISTORY_TITLE_LENGTH, type HistoryVideo } from '../../../shared/history'
 import type { HandOver } from '../../../shared/pip'
+import { queue } from '../playlists/queue'
 
 /** What the watch page and the frame need from the player. */
 export interface PlayerControls {
@@ -141,7 +142,13 @@ export function handOffToPip(): boolean {
     return false
   }
   handingOff.value = true
-  window.fraitube.openPip(video.videoId, player.playheadSeconds(), player.subtitleTrackId())
+  // A video playing through a playlist plays on through it in the PiP window.
+  const list = queue.value?.playlistId
+  if (list) {
+    window.fraitube.openPip(video.videoId, player.playheadSeconds(), player.subtitleTrackId(), list)
+  } else {
+    window.fraitube.openPip(video.videoId, player.playheadSeconds(), player.subtitleTrackId())
+  }
   clearTimeout(handOffTimer)
   handOffTimer = setTimeout(() => {
     if (handingOff.value) {

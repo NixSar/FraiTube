@@ -4,7 +4,7 @@ import type { Category } from '@fraitube/sponsorblock/types'
 import { openStorage, syncedTables, type ModuleSchema } from '@fraitube/storage'
 import { isChannel, isChannelId, parseSubscriptionsFile } from '@fraitube/subscriptions'
 import { createYoutube } from '@fraitube/youtube'
-import { isVideoId } from '@fraitube/youtube/ids'
+import { isPlaylistId, isVideoId } from '@fraitube/youtube/ids'
 import { createIconFiller } from '../../shell/src/main/channelIcons'
 import { createFavoritesStore, favoritesSchema } from '../../shell/src/main/favoritesStore'
 import { createFeedService, readSavedFeed } from '../../shell/src/main/feed'
@@ -12,12 +12,15 @@ import { captionRequestHeaders, isCaptionUrl, isPageUrl, pageRequestHeaders } fr
 import { historyFileFormat, NEWPIPE_HISTORY_SQL, NEWPIPE_YOUTUBE_SERVICE, newPipeEntries, parseFreeTubeHistory } from '../../shell/src/main/historyFiles'
 import { createHistoryStore, historySchema } from '../../shell/src/main/historyStore'
 import { createPlaybackCache } from '../../shell/src/main/playbackCache'
+import { playlistRequests } from '../../shell/src/main/playlistRequests'
+import { createPlaylistsStore, playlistsSchema } from '../../shell/src/main/playlistsStore'
 import { createSearchHistoryStore, searchHistorySchema } from '../../shell/src/main/searchHistoryStore'
 import { createSettingsStore, settingsSchema } from '../../shell/src/main/settingsStore'
 import { createSubscriptionsStore, subscriptionsSchema } from '../../shell/src/main/subscriptionsStore'
 import {
   isAppPath,
   isChannelVideosRequest,
+  isPlaylistRequest,
   isCommentsRequest,
   isProxyRequest,
   isReloadToken,
@@ -44,7 +47,7 @@ import { createSyncService } from './sync'
 import { createUpdateService, phoneSettingKey } from './updates'
 
 /** Tables of every module the Android app has, as numbered upgrade steps. */
-const schemas: ModuleSchema[] = [settingsSchema, subscriptionsSchema, historySchema, favoritesSchema, searchHistorySchema, syncSchema]
+const schemas: ModuleSchema[] = [settingsSchema, subscriptionsSchema, historySchema, favoritesSchema, playlistsSchema, searchHistorySchema, syncSchema]
 
 /** Longest time one SponsorBlock request may take. */
 const SPONSOR_TIMEOUT_MS = 10_000
@@ -113,6 +116,7 @@ export function createBridge(): FraiTubeBridge {
   const subscriptions = createSubscriptionsStore(storage)
   const history = createHistoryStore(storage)
   const favorites = createFavoritesStore(storage)
+  const playlists = createPlaylistsStore(storage)
   const searches = createSearchHistoryStore(storage)
 
   const settingChanged = createEvent<[key: string, value: SettingValue]>()
@@ -120,6 +124,8 @@ export function createBridge(): FraiTubeBridge {
   const historyChanged = createEvent<[]>()
   const historyPositionSaved = createEvent<[videoId: string, positionSeconds: number]>()
   const favoritesChanged = createEvent<[]>()
+  const playlistsChanged = createEvent<[]>()
+  const playlistAsks = playlistRequests(playlists, () => playlistsChanged.announce())
   const searchHistoryChanged = createEvent<[]>()
   const feedProgress = createEvent<[progress: FeedProgress]>()
 
@@ -234,6 +240,10 @@ export function createBridge(): FraiTubeBridge {
       if (changedKeys['favorites']) {
         favoritesChanged.announce()
       }
+      if (changedKeys['playlists'] || changedKeys['playlist_items']) {
+        playlists.tidy()
+        playlistsChanged.announce()
+      }
       if (changedKeys['search_history']) {
         searchHistoryChanged.announce()
       }
@@ -295,6 +305,9 @@ export function createBridge(): FraiTubeBridge {
       : refuse(),
     getChannelVideos: async (request) => isChannelVideosRequest(request) && isChannelId(request.channelId)
       ? youtube.getChannelVideos({ channelId: request.channelId, query: request.query?.trim(), tab: request.tab, continuation: request.continuation })
+      : refuse(),
+    getPlaylist: async (request) => isPlaylistRequest(request) && isPlaylistId(request.playlistId)
+      ? youtube.getPlaylist({ playlistId: request.playlistId, continuation: request.continuation })
       : refuse(),
     getSearchSuggestions: async (text) => isSuggestionText(text) ? youtube.getSearchSuggestions(text) : refuse(),
     getCaptions: async (videoId, trackId) => isVideoId(videoId) && isTrackId(trackId) ? youtube.getCaptions(videoId, trackId) : refuse(),
@@ -411,6 +424,17 @@ export function createBridge(): FraiTubeBridge {
       favoritesChanged.announce()
     },
     onFavoritesChanged: favoritesChanged.listen,
+    // The same checked requests the desktop's handlers run.
+    listPlaylists: async () => playlistAsks.list(),
+    createPlaylist: async (name) => playlistAsks.create(name),
+    renamePlaylist: async (playlistId, name) => playlistAsks.rename(playlistId, name),
+    removePlaylist: async (playlistId) => playlistAsks.remove(playlistId),
+    savePlaylist: async (info) => playlistAsks.save(info),
+    listPlaylistVideos: async (playlistId) => playlistAsks.videos(playlistId),
+    addToPlaylist: async (playlistId, video) => playlistAsks.add(playlistId, video),
+    removeFromPlaylist: async (playlistId, videoId) => playlistAsks.removeVideo(playlistId, videoId),
+    movePlaylistVideo: async (playlistId, videoId, direction, hidden) => playlistAsks.move(playlistId, videoId, direction, hidden),
+    onPlaylistsChanged: playlistsChanged.listen,
     listSearchHistory: async () => searches.list(searchesToKeep()),
     async addSearch(query) {
       if (!isSearchQuery(query)) {

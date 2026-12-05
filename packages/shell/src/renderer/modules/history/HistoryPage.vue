@@ -12,6 +12,7 @@ import PageHeaderMenu from '../../components/PageHeaderMenu.vue'
 import ConfirmClearDialog from '../../components/ConfirmClearDialog.vue'
 import { historyClearWarning, historyEmptyText } from './clearHistory'
 import { useFavoriteMenuItem } from '../favorites/store'
+import { addToPlaylistItem } from '../playlists/store'
 import { useWatchedMenuItem } from './progress'
 
 const { watchedItem } = useWatchedMenuItem()
@@ -172,7 +173,7 @@ void reload()
           :channel-name="entry.channelName"
           :channel-avatar="entry.channelAvatar"
           :details="[`Watched ${timeAgo(entry.watchedAt, now)}`]"
-          :menu-items="[playInNewWindowItem(entry.videoId, entry.short), watchedItem(entry), favoriteItem(entry)]"
+          :menu-items="[playInNewWindowItem(entry.videoId, entry.short), watchedItem(entry), favoriteItem(entry), addToPlaylistItem(entry)]"
           :short="entry.short"
         >
           <template #actions>

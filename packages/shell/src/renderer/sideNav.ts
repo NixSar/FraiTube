@@ -4,6 +4,7 @@ import type { NavItem } from '@fraitube/app-api'
 export const NAV_ORDER = {
   subscriptions: 10,
   favorites: 20,
+  playlists: 25,
   history: 30,
   channels: 900,
   settings: 1000,

@@ -1,0 +1,58 @@
+/* What the playlist dialogs share: the box, the text field and the buttons. */
+.playlist-dialog {
+  box-sizing: border-box;
+  inline-size: min(400px, calc(100vw - 32px));
+  padding: 20px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+
+.playlist-dialog::backdrop {
+  background: rgb(0 0 0 / 60%);
+}
+
+.playlist-dialog h2 {
+  font-size: 1.2rem;
+}
+
+.field {
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-background);
+  color: var(--color-text);
+  font: inherit;
+}
+
+.confirm,
+.cancel {
+  padding: 8px 16px;
+  border-radius: 6px;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.confirm {
+  border: 0;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.confirm:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.cancel {
+  border: 1px solid var(--color-border);
+  background: transparent;
+  color: var(--color-text);
+}
+
+.cancel:hover {
+  background: var(--color-hover);
+}

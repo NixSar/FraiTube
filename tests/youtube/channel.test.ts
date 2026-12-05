@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createChannelReader, readChannelTexts, toChannelVideo, type ChannelVideoParts } from '../../packages/youtube/src/channel'
 import { parseRawItems } from '../../packages/youtube/src/search'
+import { playlistCard } from './playlistCard'
 
 const channel = { id: 'UCabcdefghijklmnopqrstuv', name: 'A channel', avatar: 'https://yt3.ggpht.com/avatar=s88' }
 
@@ -70,15 +71,28 @@ describe('createChannelReader', () => {
     }
   }
 
-  function reader(items: { shorts?: unknown[]; search?: unknown[]; hasShorts?: boolean }): ReturnType<typeof createChannelReader> {
+  function reader(items: { shorts?: unknown[]; search?: unknown[]; hasShorts?: boolean; playlists?: unknown[][]; nextErrors?: Error[] }): ReturnType<typeof createChannelReader> {
     const feed = (raw: unknown[]) => ({ videos: parseRawItems(raw), has_continuation: false, getContinuation: () => Promise.reject(new Error('none')) })
+    const playlistPages = items.playlists ?? []
+    const playlistFeed = (index: number): Record<string, unknown> => ({
+      videos: [],
+      playlists: parseRawItems(playlistPages[index] ?? []),
+      has_continuation: index + 1 < playlistPages.length,
+      getContinuation: async () => {
+        const error = items.nextErrors?.shift()
+        if (error) throw error
+        return playlistFeed(index + 1)
+      }
+    })
     const found = {
       header: undefined,
       metadata: { title: channel.name, avatar: [] },
       has_shorts: items.hasShorts ?? true,
+      has_playlists: items.playlists !== undefined,
       has_search: true,
       has_videos: true,
       getShorts: async () => feed(items.shorts ?? []),
+      getPlaylists: async () => playlistFeed(0),
       search: async () => feed(items.search ?? [])
     }
     return createChannelReader((() => Promise.resolve({ getChannel: async () => found })) as unknown as GetInnertube)
@@ -96,6 +110,46 @@ describe('createChannelReader', () => {
   it('gives no shorts for a channel without a Shorts tab', async () => {
     const page = await reader({ hasShorts: false }).videos({ channelId: channel.id, tab: 'shorts' })
     expect(page.videos).toEqual([])
+    expect(page.channel?.name).toBe(channel.name)
+  })
+
+  it('lists the Playlists tab as playlists of the channel, and leaves out mixes', async () => {
+    const page = await reader({ playlists: [[playlistCard('PLabcdefghijklmnopqrstuvwxyz012345'), playlistCard('RDmix0000001')]] }).videos({ channelId: channel.id, tab: 'playlists' })
+    expect(page.videos).toEqual([])
+    expect(page.playlists).toEqual([{
+      id: 'PLabcdefghijklmnopqrstuvwxyz012345',
+      title: 'List PLabcdefghijklmnopqrstuvwxyz012345',
+      channelId: channel.id,
+      channelName: channel.name,
+      videoCountText: '42 videos',
+      thumbnail: 'https://i.ytimg.com/vi/firstvideo1/hqdefault.jpg'
+    }])
+    expect(page.continuation).toBeUndefined()
+  })
+
+  it('gives the next page of the Playlists tab as playlists too', async () => {
+    const channelReader = reader({ playlists: [[playlistCard('PLabcdefghijklmnopqrstuvwxyz012345')], [playlistCard('PLabcdefghijklmnopqrstuvwxyz012346')]] })
+    const first = await channelReader.videos({ channelId: channel.id, tab: 'playlists' })
+    const next = await channelReader.videos({ channelId: channel.id, continuation: first.continuation! })
+    expect(next.playlists?.map((playlist) => playlist.id)).toEqual(['PLabcdefghijklmnopqrstuvwxyz012346'])
+    expect(next.continuation).toBeUndefined()
+  })
+
+  it('keeps the token of a next page that failed to load, so it loads on the next request', async () => {
+    const channelReader = reader({
+      playlists: [[playlistCard('PLabcdefghijklmnopqrstuvwxyz012345')], [playlistCard('PLabcdefghijklmnopqrstuvwxyz012346')]],
+      nextErrors: [new Error('offline')]
+    })
+    const first = await channelReader.videos({ channelId: channel.id, tab: 'playlists' })
+    await expect(channelReader.videos({ channelId: channel.id, continuation: first.continuation! })).rejects.toThrow('offline')
+    const next = await channelReader.videos({ channelId: channel.id, continuation: first.continuation! })
+    expect(next.playlists?.map((playlist) => playlist.id)).toEqual(['PLabcdefghijklmnopqrstuvwxyz012346'])
+    await expect(channelReader.videos({ channelId: channel.id, continuation: first.continuation! })).rejects.toThrow('expired')
+  })
+
+  it('gives no playlists for a channel without a Playlists tab', async () => {
+    const page = await reader({}).videos({ channelId: channel.id, tab: 'playlists' })
+    expect(page.playlists).toEqual([])
     expect(page.channel?.name).toBe(channel.name)
   })
 

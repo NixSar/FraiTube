@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import { SEARCH_EXPIRED_MESSAGE, type ChannelResult, type SearchFilter, type VideoResult } from '@fraitube/youtube/types'
+import { SEARCH_EXPIRED_MESSAGE, type ChannelResult, type PlaylistInfo, type SearchFilter, type VideoResult } from '@fraitube/youtube/types'
 
 /** How many searches keep their results while the app runs, as many as the main process keeps next pages for. */
 export const KEPT_SEARCHES = 50
@@ -9,16 +9,19 @@ export interface KeptSearch {
   videos: VideoResult[]
   channels: ChannelResult[]
   shorts: VideoResult[]
+  playlists: PlaylistInfo[]
   continuation?: string
 }
 
-/** Adds a page of results to a search: each video, short and channel once, and the page's token for the next one. */
+/** Adds a page of results to a search: each video, short, channel and playlist once, and the page's token for the next one. */
 export function addPage(search: KeptSearch, page: KeptSearch): void {
   const seenVideos = new Set([...search.videos, ...search.shorts].map((video) => video.id))
   const seenChannels = new Set(search.channels.map((channel) => channel.id))
   search.videos.push(...page.videos.filter((video) => !seenVideos.has(video.id)))
   search.shorts.push(...page.shorts.filter((video) => !seenVideos.has(video.id)))
   search.channels.push(...page.channels.filter((channel) => !seenChannels.has(channel.id)))
+  const seenPlaylists = new Set(search.playlists.map((playlist) => playlist.id))
+  search.playlists.push(...page.playlists.filter((playlist) => !seenPlaylists.has(playlist.id)))
   if (page.continuation) {
     search.continuation = page.continuation
   } else {
@@ -58,6 +61,7 @@ export function createSearchMemory(limit = KEPT_SEARCHES): SearchMemory {
     videos: [...search.videos],
     channels: [...search.channels],
     shorts: [...search.shorts],
+    playlists: [...search.playlists],
     ...(search.continuation ? { continuation: search.continuation } : {})
   })
 

@@ -6,18 +6,20 @@ export interface VideoMenuItem {
   disabled?: boolean
 }
 
-/** The watch page of a video; a short's page marks it as a short. */
-export function watchPath(videoId: string, short = false): string {
-  return `/watch/${videoId}${short ? '?short=1' : ''}`
+/** The watch page of a video; a short's page marks it as a short, and a playlist's video plays on through the playlist. */
+export function watchPath(videoId: string, short = false, list?: string): string {
+  const query = [...(short ? ['short=1'] : []), ...(list ? [`list=${encodeURIComponent(list)}`] : [])]
+  return `/watch/${videoId}${query.length > 0 ? `?${query.join('&')}` : ''}`
 }
 
 /** The item that opens a video's watch page in a new app window, as Ctrl+click on its link does. */
 export function playInNewWindowItem(
   videoId: string,
   short = false,
-  openWindow: (path: string) => void = (path) => window.fraitube.openWindow(path)
+  openWindow: (path: string) => void = (path) => window.fraitube.openWindow(path),
+  list?: string
 ): VideoMenuItem {
-  return { label: 'Play in new window', run: () => openWindow(watchPath(videoId, short)) }
+  return { label: 'Play in new window', run: () => openWindow(watchPath(videoId, short, list)) }
 }
 
 /** Width of a video's menu, in pixels, used to keep it inside the window. */

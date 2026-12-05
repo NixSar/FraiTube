@@ -31,6 +31,13 @@ describe('pip paths and start seconds', () => {
     expect(watchPath('l8qxFcaLSM4', 120)).toBe('/watch/l8qxFcaLSM4?t=120')
   })
 
+  it('carries the playlist a video plays through to the PiP page and back to the watch page', () => {
+    const list = 'PLabcdefghijklmnopqrstuvwxyz012345'
+    expect(pipPath('l8qxFcaLSM4', 10, 'a.en', list)).toBe(`/pip/l8qxFcaLSM4?t=10&cc=a.en&list=${list}`)
+    expect(watchPath('l8qxFcaLSM4', 10, undefined, list)).toBe(`/watch/l8qxFcaLSM4?t=10&list=${list}`)
+    expect(watchPath('l8qxFcaLSM4', 10, undefined, '123e4567-e89b-42d3-a456-426614174000')).toBe('/watch/l8qxFcaLSM4?t=10&list=123e4567-e89b-42d3-a456-426614174000')
+  })
+
   it('reads a subtitle track, empty for off, and nothing from anything else', () => {
     expect(subtitlesFrom('a.en')).toBe('a.en')
     expect(subtitlesFrom('')).toBe('')

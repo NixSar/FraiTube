@@ -1,11 +1,12 @@
 import { ipcMain, session, type Session } from 'electron'
 import { createYoutube } from '@fraitube/youtube'
-import { isVideoId } from '@fraitube/youtube/ids'
+import { isPlaylistId, isVideoId } from '@fraitube/youtube/ids'
 import { isChannelId } from '@fraitube/subscriptions'
 import {
   IpcChannel,
   isChannelVideosRequest,
   isCommentsRequest,
+  isPlaylistRequest,
   isProxyRequest,
   isReloadToken,
   isSearchRequest,
@@ -132,6 +133,13 @@ export function registerNetworkHandlers(userAgent: string): YoutubeAccess {
       throw new Error('Request refused')
     }
     return youtube.getChannelVideos({ channelId: request.channelId, query: request.query?.trim(), tab: request.tab, continuation: request.continuation })
+  })
+
+  ipcMain.handle(IpcChannel.playlist, (event, request: unknown) => {
+    if (!fromAppWindow(event) || !isPlaylistRequest(request) || !isPlaylistId(request.playlistId)) {
+      throw new Error('Request refused')
+    }
+    return youtube.getPlaylist({ playlistId: request.playlistId, continuation: request.continuation })
   })
 
   ipcMain.handle(IpcChannel.captions, (event, videoId: unknown, trackId: unknown) => {

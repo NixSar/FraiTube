@@ -30,6 +30,9 @@ const bridge: FraiTubeBridge = {
   getChannelVideos(request) {
     return ipcRenderer.invoke(IpcChannel.channelVideos, request)
   },
+  getPlaylist(request) {
+    return ipcRenderer.invoke(IpcChannel.playlist, request)
+  },
   getCaptions(videoId, trackId) {
     return ipcRenderer.invoke(IpcChannel.captions, videoId, trackId)
   },
@@ -131,6 +134,40 @@ const bridge: FraiTubeBridge = {
       ipcRenderer.removeListener(IpcChannel.favoritesChanged, handler)
     }
   },
+  listPlaylists() {
+    return ipcRenderer.invoke(IpcChannel.listPlaylists)
+  },
+  createPlaylist(name) {
+    return ipcRenderer.invoke(IpcChannel.createPlaylist, name)
+  },
+  renamePlaylist(playlistId, name) {
+    return ipcRenderer.invoke(IpcChannel.renamePlaylist, playlistId, name)
+  },
+  removePlaylist(playlistId) {
+    return ipcRenderer.invoke(IpcChannel.removePlaylist, playlistId)
+  },
+  savePlaylist(info) {
+    return ipcRenderer.invoke(IpcChannel.savePlaylist, info)
+  },
+  listPlaylistVideos(playlistId) {
+    return ipcRenderer.invoke(IpcChannel.listPlaylistVideos, playlistId)
+  },
+  addToPlaylist(playlistId, video) {
+    return ipcRenderer.invoke(IpcChannel.addToPlaylist, playlistId, video)
+  },
+  removeFromPlaylist(playlistId, videoId) {
+    return ipcRenderer.invoke(IpcChannel.removeFromPlaylist, playlistId, videoId)
+  },
+  movePlaylistVideo(playlistId, videoId, direction, hidden) {
+    return ipcRenderer.invoke(IpcChannel.movePlaylistVideo, playlistId, videoId, direction, hidden ?? [])
+  },
+  onPlaylistsChanged(listener) {
+    const handler = (): void => listener()
+    ipcRenderer.on(IpcChannel.playlistsChanged, handler)
+    return () => {
+      ipcRenderer.removeListener(IpcChannel.playlistsChanged, handler)
+    }
+  },
   listSearchHistory() {
     return ipcRenderer.invoke(IpcChannel.listSearchHistory)
   },
@@ -199,20 +236,20 @@ const bridge: FraiTubeBridge = {
       ipcRenderer.removeListener(IpcChannel.pausePlayback, handler)
     }
   },
-  openPip(videoId, seconds, subtitles) {
-    ipcRenderer.send(IpcChannel.openPip, videoId, seconds, subtitles)
+  openPip(videoId, seconds, subtitles, list) {
+    ipcRenderer.send(IpcChannel.openPip, videoId, seconds, subtitles, list)
   },
   closePip() {
     ipcRenderer.send(IpcChannel.closePip)
   },
-  pipBack(videoId, seconds, subtitles) {
-    ipcRenderer.send(IpcChannel.pipBack, videoId, seconds, subtitles)
+  pipBack(videoId, seconds, subtitles, list) {
+    ipcRenderer.send(IpcChannel.pipBack, videoId, seconds, subtitles, list)
   },
   movePip(dx, dy) {
     ipcRenderer.send(IpcChannel.movePip, dx, dy)
   },
   onPipReturned(listener) {
-    const handler = (_event: IpcRendererEvent, videoId: string, seconds: number, subtitles: string): void => listener(videoId, seconds, subtitles)
+    const handler = (_event: IpcRendererEvent, videoId: string, seconds: number, subtitles: string, list?: string): void => listener(videoId, seconds, subtitles, list)
     ipcRenderer.on(IpcChannel.pipReturned, handler)
     return () => {
       ipcRenderer.removeListener(IpcChannel.pipReturned, handler)

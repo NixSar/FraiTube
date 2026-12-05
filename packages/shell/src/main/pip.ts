@@ -3,6 +3,7 @@ import { isVideoId } from '@fraitube/youtube/ids'
 import { IpcChannel } from '../shared/bridge'
 import { isHistorySeconds } from '../shared/history'
 import { PIP_ASPECT_RATIO, PIP_MIN_SIZE, pipBounds, pipPath, subtitlesFrom, watchPath, type HandOver } from '../shared/pip'
+import { playlistIdFrom } from '../shared/playlists'
 import { fromAppWindow } from './appWindow'
 import { createHandOverRequests } from './handOver'
 
@@ -75,12 +76,12 @@ export function registerPipHandlers(factory: PipWindowFactory): void {
     return undefined
   })
 
-  ipcMain.on(IpcChannel.openPip, (event, videoId: unknown, seconds: unknown, subtitles: unknown) => {
+  ipcMain.on(IpcChannel.openPip, (event, videoId: unknown, seconds: unknown, subtitles: unknown, list: unknown) => {
     const opener = BrowserWindow.fromWebContents(event.sender)
     if (!fromAppWindow(event) || !opener || opener === pipWindow() || !isVideoId(videoId) || !isHistorySeconds(seconds)) {
       return
     }
-    const path = pipPath(videoId, seconds, subtitlesFrom(subtitles))
+    const path = pipPath(videoId, seconds, subtitlesFrom(subtitles), playlistIdFrom(list))
     const open = pipWindow()
     if (open) {
       pip = { window: open, openerId: opener.id }
@@ -127,11 +128,12 @@ export function registerPipHandlers(factory: PipWindowFactory): void {
     }
   })
 
-  ipcMain.on(IpcChannel.pipBack, (event, videoId: unknown, seconds: unknown, passed: unknown) => {
+  ipcMain.on(IpcChannel.pipBack, (event, videoId: unknown, seconds: unknown, passed: unknown, passedList: unknown) => {
     if (!fromPipWindow(event) || !pip || !isVideoId(videoId) || !isHistorySeconds(seconds)) {
       return
     }
     const subtitles = subtitlesFrom(passed)
+    const list = playlistIdFrom(passedList)
     const opener = BrowserWindow.fromId(pip.openerId)
     if (opener && !opener.isDestroyed()) {
       if (opener.isMinimized()) {
@@ -139,9 +141,9 @@ export function registerPipHandlers(factory: PipWindowFactory): void {
       }
       opener.focus()
       // The PiP window plays on until the watch page has the video buffered and takes over.
-      opener.webContents.send(IpcChannel.pipReturned, videoId, seconds, subtitles)
+      opener.webContents.send(IpcChannel.pipReturned, videoId, seconds, subtitles, list)
     } else {
-      factory.openAppWindow(watchPath(videoId, seconds, subtitles))
+      factory.openAppWindow(watchPath(videoId, seconds, subtitles, list))
       pip.window.close()
     }
   })

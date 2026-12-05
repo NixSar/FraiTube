@@ -1,6 +1,6 @@
-import { parseVideoId } from '@fraitube/youtube/ids'
 import { PlayerSettingKey } from '../../shell/src/shared/playerSettings'
 import { allSettingDefinitions } from '../../shell/src/shared/settings'
+import { pathIn } from './links'
 import './android.css'
 
 // What the Android app adds around the screens, without changing them: it tells the Android side
@@ -12,7 +12,7 @@ export interface AndroidPage {
   setPlaying(play: boolean): void
   /** Shrunk into picture-in-picture, only the video shows. */
   setPictureInPicture(on: boolean): void
-  /** Opens the video a YouTube link, or a text holding one, points to. */
+  /** Opens the video or playlist a YouTube link, or a text holding one, points to. */
   openLink(text: string): void
   /** The playback notification's Previous or Next button: opens that video. */
   step(next: boolean): void
@@ -33,7 +33,10 @@ let video: HTMLVideoElement | undefined
 let title = ''
 let reported = ''
 
-/** The player's Previous or Next button in the middle of the video, when it leads to a video. */
+/**
+ * The player's Previous or Next button in the middle of the video, when it leads to a video: through
+ * the playlist that plays, and otherwise to the video watched before and YouTube's next one.
+ */
 function stepButton(next: boolean): HTMLButtonElement | undefined {
   const button = document.querySelector<HTMLButtonElement>(next ? NEXT_BUTTON : PREVIOUS_BUTTON)
   return button && !button.disabled ? button : undefined
@@ -68,22 +71,10 @@ export function noteVideoTitle(videoTitle: string): void {
   report()
 }
 
-/** The video a link points to, also when the link sits inside a shared text. */
-function videoIdIn(text: string): string | undefined {
-  for (const candidate of text.match(/https?:\/\/\S+/g) ?? [text]) {
-    // A link at the end of a sentence or inside brackets carries that punctuation along.
-    const id = parseVideoId(candidate.replace(/[)\]}>.,;:!?'"]+$/, ''))
-    if (id) {
-      return id
-    }
-  }
-  return undefined
-}
-
 function openLink(text: string): void {
-  const id = videoIdIn(text)
-  if (id) {
-    window.location.hash = `/watch/${id}`
+  const path = pathIn(text)
+  if (path) {
+    window.location.hash = path
   }
 }
 

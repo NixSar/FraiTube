@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isShortsLink, isVideoId, parseVideoId, videoIdFromLink } from '../../packages/youtube/src/ids'
+import { isPlaylistId, isShortsLink, isVideoId, parseVideoId, playlistIdFromLink, videoIdFromLink } from '../../packages/youtube/src/ids'
 
 describe('isShortsLink', () => {
   it('is true for a YouTube Shorts link, with or without its address start', () => {
@@ -41,6 +41,45 @@ describe('isVideoId', () => {
     expect(isVideoId('dQw4w9WgXcQ')).toBe(true)
     expect(isVideoId('dQw4w9WgXc')).toBe(false)
     expect(isVideoId(42)).toBe(false)
+  })
+})
+
+describe('isPlaylistId', () => {
+  it('accepts the IDs of playlists, uploads lists and albums', () => {
+    expect(isPlaylistId('PLabcdefghijklmnopqrstuvwxyz012345')).toBe(true)
+    expect(isPlaylistId('PL0123456789ABCDEF')).toBe(true)
+    expect(isPlaylistId('UUabcdefghijklmnopqrstuv')).toBe(true)
+    expect(isPlaylistId('OLAK5uy_abcdefghijklmnopqrstuvwxyz0123456')).toBe(true)
+  })
+
+  it('refuses mixes, lists that need an account and anything else', () => {
+    expect(isPlaylistId('RDdQw4w9WgXcQ')).toBe(false)
+    expect(isPlaylistId('WL')).toBe(false)
+    expect(isPlaylistId('LL')).toBe(false)
+    expect(isPlaylistId('PL')).toBe(false)
+    expect(isPlaylistId('PLabc def')).toBe(false)
+    expect(isPlaylistId(`PL${'a'.repeat(80)}`)).toBe(false)
+    expect(isPlaylistId(42)).toBe(false)
+  })
+})
+
+describe('playlistIdFromLink', () => {
+  const id = 'PLabcdefghijklmnopqrstuvwxyz012345'
+
+  it('reads the playlist of a playlist link and of a video link that names one', () => {
+    expect(playlistIdFromLink(`https://www.youtube.com/playlist?list=${id}`)).toBe(id)
+    expect(playlistIdFromLink(` youtube.com/playlist?list=${id}&si=x `)).toBe(id)
+    expect(playlistIdFromLink(`https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=${id}&index=2`)).toBe(id)
+    expect(playlistIdFromLink(`https://youtu.be/dQw4w9WgXcQ?list=${id}`)).toBe(id)
+  })
+
+  it('gives nothing for mixes, other sites, links without a list and plain text', () => {
+    expect(playlistIdFromLink('https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=RDdQw4w9WgXcQ')).toBeUndefined()
+    expect(playlistIdFromLink(`https://example.com/playlist?list=${id}`)).toBeUndefined()
+    expect(playlistIdFromLink('https://www.youtube.com/watch?v=dQw4w9WgXcQ')).toBeUndefined()
+    expect(playlistIdFromLink(`https://www.youtube.com/channel/UC123?list=${id}`)).toBeUndefined()
+    expect(playlistIdFromLink(id)).toBeUndefined()
+    expect(playlistIdFromLink('hardware news')).toBeUndefined()
   })
 })
 

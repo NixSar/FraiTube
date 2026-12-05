@@ -4,8 +4,11 @@ import { useRoute, useRouter } from 'vue-router'
 import type { VideoPlayback } from '@fraitube/youtube/types'
 import { startSecondsFrom, subtitlesFrom } from '../../../shared/pip'
 import { PlayerSettingKey, videoAfterEnd } from '../../../shared/playerSettings'
+import { playlistIdFrom } from '../../../shared/playlists'
+import { closeQueue, queueQuery, queueReady, queueSteps, showQueue } from '../playlists/queue'
 import { settings } from '../../settings'
 import WaitingMessage from '../../components/WaitingMessage.vue'
+import { markShort } from './nowPlaying'
 import { VIDEO_DETAILS_STATUS } from './playerStatus'
 import { createPipReturn, RETURNING_STATUS } from './pipReturn'
 import VideoPlayer from './VideoPlayer.vue'
@@ -21,9 +24,20 @@ const subtitles = ref<string>()
 const error = ref('')
 let loadId = 0
 
+/** The playlist the video plays through, which came along from its watch page. */
+function listId(): string | undefined {
+  return playlistIdFrom(route.query['list'])
+}
+
 watch(() => [route.params['videoId'], route.query['t'], route.query['cc']], async ([videoId, t, cc]) => {
   if (typeof videoId !== 'string') {
     return
+  }
+  const list = listId()
+  if (list) {
+    void showQueue(list, videoId)
+  } else {
+    closeQueue()
   }
   const id = ++loadId
   playback.value = undefined
@@ -43,7 +57,7 @@ watch(() => [route.params['videoId'], route.query['t'], route.query['cc']], asyn
   }
 }, { immediate: true })
 
-const pipReturn = createPipReturn((videoId, seconds, cc) => window.fraitube.pipBack(videoId, seconds, cc), () => window.close())
+const pipReturn = createPipReturn((videoId, seconds, cc) => window.fraitube.pipBack(videoId, seconds, cc, listId()), () => window.close())
 const returning = pipReturn.returning
 
 const stopPauseListening = window.fraitube.onPauseRequested(() => {
@@ -89,10 +103,30 @@ function close(): void {
 }
 
 /**
- * The video played to its end here: with the "play next" setting on, YouTube's next video loads in
- * this window, unless the video is on its way back to its watch page.
+ * The video played to its end here: the next video of the playlist it plays through, or else, with
+ * the "play next" setting on, YouTube's next video loads in this window, unless the video is on its
+ * way back to its watch page. After a playlist's last video, playback stops.
  */
-function onEnded(): void {
+async function onEnded(): Promise<void> {
+  const ended = playback.value?.videoId
+  const list = listId()
+  if (list && !returning.value) {
+    await queueReady()
+    if (playback.value?.videoId !== ended || returning.value) {
+      return
+    }
+    const inList = queueSteps(ended)
+    if (inList) {
+      if (inList.next) {
+        // A short of the playlist is saved in the history as a short, as on the watch page.
+        if (queueQuery(inList.next)?.short) {
+          markShort(inList.next)
+        }
+        void router.replace({ name: 'pip', params: { videoId: inList.next }, query: { list } })
+      }
+      return
+    }
+  }
   const next = videoAfterEnd(settings[PlayerSettingKey.playNext], playback.value?.nextVideoId, returning.value)
   if (next) {
     void router.replace({ name: 'pip', params: { videoId: next } })

@@ -9,9 +9,11 @@ import {
   fillPage,
   parseRawItems,
   parseRawResults,
+  toPlaylistCard,
   type PageResults,
   type SearchFeed
 } from '../../packages/youtube/src/search'
+import { playlistCard } from './playlistCard'
 
 const runs = (text: string) => ({ runs: [{ text }] })
 
@@ -150,6 +152,21 @@ function lockup(contentId: string, contentType: string, rows: { text: string; ba
 
 const CARD_ROWS = [[{ text: 'Card channel' }], [{ text: '5.6K views' }, { text: '3 days ago' }]]
 
+const PLAYLIST_ID = 'PLabcdefghijklmnopqrstuvwxyz012345'
+
+/** A playlist's card the way YouTube sent them before the stacked cards. */
+function oldPlaylistCard(playlistId: string, owner?: { id: string; name: string }): Record<string, unknown> {
+  return {
+    playlistRenderer: {
+      playlistId,
+      title: { simpleText: `Old list ${playlistId}` },
+      ...(owner ? { longBylineText: { runs: [{ text: owner.name, navigationEndpoint: { browseEndpoint: { browseId: owner.id } } }] } } : {}),
+      thumbnails: [{ thumbnails: [{ url: 'https://i.ytimg.com/vi/firstvideo1/hqdefault.jpg', width: 480, height: 270 }] }],
+      thumbnailText: { runs: [{ text: '12' }, { text: ' videos' }] }
+    }
+  }
+}
+
 describe('FILTER_OPTIONS', () => {
   it('asks for live videos with the Live filter', () => {
     expect(FILTER_OPTIONS.live).toEqual({ type: 'video', features: ['live'] })
@@ -158,6 +175,10 @@ describe('FILTER_OPTIONS', () => {
 
   it('asks for shorts only with the Shorts filter', () => {
     expect(FILTER_OPTIONS.shorts).toEqual({ type: 'shorts' })
+  })
+
+  it('asks for playlists only with the Playlists filter', () => {
+    expect(FILTER_OPTIONS.playlists).toEqual({ type: 'playlist' })
   })
 })
 
@@ -241,16 +262,61 @@ describe('parseRawResults', () => {
     })
   })
 
-  it('leaves out members-only videos, playlists and mixes', () => {
+  it('leaves out members-only videos and mixes, and keeps playlists out of the videos', () => {
     const results = parseRawResults([
       membersOnlyRenderer,
-      lockup('PLplaylist01', 'LOCKUP_CONTENT_TYPE_PLAYLIST', CARD_ROWS),
+      playlistCard(PLAYLIST_ID),
       lockup('RDmix0000001', 'LOCKUP_CONTENT_TYPE_PLAYLIST', CARD_ROWS),
       lockup('cardmember1', 'LOCKUP_CONTENT_TYPE_VIDEO', [[{ text: 'Members only', badge: 'BADGE_MEMBERS_ONLY' }], [{ text: '5.6K views' }]]),
       videoRenderer
     ])
     expect(results.videos.map((video) => video.id)).toEqual(['dQw4w9WgXcQ'])
     expect(results.shorts).toEqual([])
+    expect(results.playlists.map((playlist) => playlist.id)).toEqual([PLAYLIST_ID])
+  })
+
+  it('reads a playlist card with its channel, video count and first thumbnail, each playlist once', () => {
+    const owner = { id: 'UCabcdefghijklmnopqrstuv', name: 'A channel' }
+    const results = parseRawResults([playlistCard(PLAYLIST_ID, { owner }), playlistCard(PLAYLIST_ID, { owner })])
+    expect(results.playlists).toEqual([{
+      id: PLAYLIST_ID,
+      title: `List ${PLAYLIST_ID}`,
+      channelId: 'UCabcdefghijklmnopqrstuv',
+      channelName: 'A channel',
+      videoCountText: '42 videos',
+      thumbnail: 'https://i.ytimg.com/vi/firstvideo1/hqdefault.jpg'
+    }])
+  })
+
+  it('reads a playlist card that names no channel, with an empty channel', () => {
+    const [playlist] = parseRawResults([playlistCard(PLAYLIST_ID)]).playlists
+    expect(playlist).toMatchObject({ id: PLAYLIST_ID, channelId: '', channelName: '' })
+  })
+
+  it.each(['ALBUM', 'PODCAST', 'COURSE'])('reads a card of the kind %s as a playlist', (type) => {
+    expect(parseRawResults([playlistCard(PLAYLIST_ID, { type })]).playlists.map((playlist) => playlist.id)).toEqual([PLAYLIST_ID])
+  })
+
+  it('leaves out a card of a kind that does not open as a playlist', () => {
+    expect(parseRawResults([playlistCard(PLAYLIST_ID, { type: 'SHOW' })]).playlists).toEqual([])
+  })
+
+  it('reads a playlist card of the older kind, with its channel and video count', () => {
+    const owner = { id: 'UCabcdefghijklmnopqrstuv', name: 'A channel' }
+    expect(parseRawResults([oldPlaylistCard(PLAYLIST_ID, owner), oldPlaylistCard('RDmix0000001', owner)]).playlists).toEqual([{
+      id: PLAYLIST_ID,
+      title: `Old list ${PLAYLIST_ID}`,
+      channelId: owner.id,
+      channelName: owner.name,
+      videoCountText: '12 videos',
+      thumbnail: 'https://i.ytimg.com/vi/firstvideo1/hqdefault.jpg'
+    }])
+  })
+
+  it('gives a playlist card of the older kind that names no channel the channel whose page lists it', () => {
+    const [node] = parseRawItems([oldPlaylistCard(PLAYLIST_ID)])
+    expect(toPlaylistCard(node!, { id: 'UCabcdefghijklmnopqrstuv', name: 'Page channel' })).toMatchObject({ channelId: 'UCabcdefghijklmnopqrstuv', channelName: 'Page channel' })
+    expect(toPlaylistCard(node!)).toMatchObject({ channelId: '', channelName: '' })
   })
 
   it('sets shorts apart: plain cards that open the Shorts player and the cards of Shorts rows', () => {

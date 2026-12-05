@@ -6,6 +6,7 @@ import { settings } from '../../settings'
 import VideoMenu from '../../components/VideoMenu.vue'
 import { playInNewWindowItem, type VideoMenuItem } from '../../components/videoMenu'
 import { useFavoriteMenuItem } from '../favorites/store'
+import { addToPlaylistItem } from '../playlists/store'
 import { useHistoryEntries, useWatchedMenuItem } from './progress'
 
 /** The side column's list of videos last stopped partway, each opening where it stopped. */
@@ -28,7 +29,7 @@ function setMenu(videoId: string, menu: unknown): void {
 }
 
 function menuItems(video: HistoryEntry): VideoMenuItem[] {
-  return [playInNewWindowItem(video.videoId, video.short), watchedItem(video), favoriteItem(video)]
+  return [playInNewWindowItem(video.videoId, video.short), watchedItem(video), favoriteItem(video), addToPlaylistItem(video)]
 }
 </script>
 

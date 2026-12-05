@@ -12,6 +12,9 @@ import { SettingKey } from '../../../shared/settings'
 import { settings } from '../../settings'
 import { controls, details, loadingVideo, markShort, openVideo, pageSlot, playback, playbackError } from './nowPlaying'
 import { UP_NEXT_BESIDE_QUERY, upNextPlace } from './upNext'
+import { playlistIdFrom } from '../../../shared/playlists'
+import PlaylistQueue from '../playlists/PlaylistQueue.vue'
+import { closeQueue, queue, showQueue } from '../playlists/queue'
 import { VIDEO_DETAILS_STATUS } from './playerStatus'
 import WaitingMessage from '../../components/WaitingMessage.vue'
 
@@ -33,6 +36,19 @@ besideQuery.addEventListener('change', onBesideChange)
 /** Where the "Perhaps This Next" section shows: beside the video, under the chapters, or not at all. */
 const upNextAt = computed(() =>
   upNextPlace(details.value?.upNext.length ?? 0, settings[SettingKey.upNextHidden] === true, roomBeside.value))
+
+/** Where the panel of the playlist that plays shows: above the "Perhaps This Next" section's place, or not at all. */
+const queueAt = computed(() => (queue.value ? (roomBeside.value ? 'beside' : 'below') : 'none'))
+
+// A video opened with "list" plays through that playlist; the address keeps "list" from video to video.
+watch(() => [route.query['list'], route.params['videoId']], ([passedList, videoId]) => {
+  const list = playlistIdFrom(passedList)
+  if (list && typeof videoId === 'string') {
+    void showQueue(list, videoId)
+  } else {
+    closeQueue()
+  }
+}, { immediate: true })
 
 function seekTo(seconds: number): void {
   controls.value?.seekTo(seconds)
@@ -77,6 +93,7 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   pageSlot.value = undefined
+  closeQueue()
   besideQuery.removeEventListener('change', onBesideChange)
 })
 </script>
@@ -84,7 +101,7 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="watch"
-    :class="{ 'two-columns': upNextAt === 'beside' }"
+    :class="{ 'two-columns': upNextAt === 'beside' || queueAt === 'beside' }"
   >
     <div class="main">
       <div class="stage">
@@ -125,6 +142,11 @@ onBeforeUnmount(() => {
           :storyboard="details.storyboard"
           @seek="seekTo"
         />
+        <PlaylistQueue
+          v-if="queueAt === 'below'"
+          class="queue-below"
+          :current="details.videoId"
+        />
         <UpNextList
           v-if="upNextAt === 'below'"
           :key="details.videoId"
@@ -137,12 +159,23 @@ onBeforeUnmount(() => {
         />
       </template>
     </div>
-    <UpNextList
-      v-if="details && upNextAt === 'beside'"
-      :key="details.videoId"
+    <div
+      v-if="details && (upNextAt === 'beside' || queueAt === 'beside')"
       class="beside"
-      :videos="details.upNext"
-    />
+    >
+      <PlaylistQueue
+        v-if="queueAt === 'beside'"
+        class="queue-beside"
+        :class="{ alone: upNextAt !== 'beside' }"
+        :current="details.videoId"
+      />
+      <UpNextList
+        v-if="upNextAt === 'beside'"
+        :key="details.videoId"
+        class="next-beside"
+        :videos="details.upNext"
+      />
+    </div>
   </div>
 </template>
 
@@ -172,9 +205,37 @@ onBeforeUnmount(() => {
 
 /* The section stays in view while the page scrolls, as tall as the part that scrolls, and its list scrolls on its own. */
 .beside {
+  --beside-height: calc(var(--content-height, 100vh) - 2 * var(--content-padding, 16px));
+
   position: sticky;
   inset-block-start: 0;
-  max-block-size: calc(var(--content-height, 100vh) - 2 * var(--content-padding, 16px));
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  max-block-size: var(--beside-height);
+}
+
+/*
+ * The playlist that plays sits above the "Perhaps This Next" section and takes up to half the column,
+ * measured from the column's height, since a share of a height the column only has a limit for is none.
+ */
+.queue-beside {
+  flex: none;
+  max-block-size: calc(var(--beside-height) / 2);
+}
+
+.queue-beside.alone {
+  max-block-size: var(--beside-height);
+}
+
+.next-beside {
+  flex: 0 1 auto;
+  min-block-size: 0;
+}
+
+.queue-below {
+  max-block-size: 360px;
+  margin-block-start: 12px;
 }
 
 .stage {

@@ -17,6 +17,7 @@ import { isSyncMode, MAX_SYNC_PATH_LENGTH, MAX_WEBDAV_TEXT_LENGTH, syncPlace, Sy
 import type { WebdavPasswordStore } from './webdavPassword'
 import { fromAppWindow } from './appWindow'
 import type { SettingsStore } from './settingsStore'
+import { changeChannels, changedPlaylists } from './syncChanges'
 import { afterSearch, syncBeforeQuit } from './syncTiming'
 
 /** How often the timer checks whether a sync is due. */
@@ -31,6 +32,8 @@ export interface SyncServiceOptions {
   stagingFolder: string
   /** Where the WebDAV password is kept, encrypted and outside the database. */
   webdavPassword: WebdavPasswordStore
+  /** Removes the playlist videos a merge left without their playlist. */
+  tidyPlaylists: () => void
   now?: () => number
 }
 
@@ -67,14 +70,11 @@ export function registerSyncHandlers(options: SyncServiceOptions): SyncService {
         // A setting of a module this computer does not have.
       }
     }
-    if (result.changedKeys['subscriptions']) {
-      sendToWindows(IpcChannel.subscriptionsChanged)
+    if (changedPlaylists(result.changedKeys)) {
+      options.tidyPlaylists()
     }
-    if (result.changedKeys['history']) {
-      sendToWindows(IpcChannel.historyChanged)
-    }
-    if (result.changedKeys['search_history']) {
-      sendToWindows(IpcChannel.searchHistoryChanged)
+    for (const channel of changeChannels(result.changedKeys)) {
+      sendToWindows(channel)
     }
   }
 

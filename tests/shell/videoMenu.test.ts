@@ -17,6 +17,17 @@ describe('playInNewWindowItem', () => {
     playInNewWindowItem('W5FeihU43oc', true, (path) => opened.push(path)).run()
     expect(opened).toEqual(['/watch/W5FeihU43oc?short=1'])
   })
+
+  it('opens a playlist\'s video so that it plays on through the playlist', () => {
+    const opened: string[] = []
+    const open = (path: string): void => { opened.push(path) }
+    playInNewWindowItem('l8qxFcaLSM4', false, open, 'PLabcdefghijklmnopqrstuvwxyz012345').run()
+    playInNewWindowItem('W5FeihU43oc', true, open, '123e4567-e89b-42d3-a456-426614174000').run()
+    expect(opened).toEqual([
+      '/watch/l8qxFcaLSM4?list=PLabcdefghijklmnopqrstuvwxyz012345',
+      '/watch/W5FeihU43oc?short=1&list=123e4567-e89b-42d3-a456-426614174000'
+    ])
+  })
 })
 
 describe('videoMenuPosition', () => {

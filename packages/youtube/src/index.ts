@@ -16,6 +16,7 @@ import { playerRequestBody } from './playerRequest'
 import { createSearcher } from './search'
 import { suggestSearches } from './suggestions'
 import { createChannelReader } from './channel'
+import { createPlaylistReader } from './playlist'
 import type {
   CaptionCue,
   ChannelVideosPage,
@@ -25,6 +26,8 @@ import type {
   CommentSort,
   CommentsRequest,
   MintPoToken,
+  PlaylistPage,
+  PlaylistRequest,
   PoTokenRequest,
   RawFormat,
   SearchPage,
@@ -67,6 +70,8 @@ export interface YoutubeClient {
   getChannelIcon(channelId: string): Promise<string>
   /** A channel and its videos newest first, or its videos that match a search, or the next page of either. */
   getChannelVideos(request: ChannelVideosRequest): Promise<ChannelVideosPage>
+  /** A playlist and its videos in the playlist's order, or the next page of them. */
+  getPlaylist(request: PlaylistRequest): Promise<PlaylistPage>
   /** Fresh streaming data for a video loaded earlier with getPlayback, when its SABR server asks for it. */
   reloadStreaming(videoId: string, reloadToken?: string): Promise<StreamingReload>
 }
@@ -428,6 +433,7 @@ export function createYoutube(options: YoutubeOptions): YoutubeClient {
   const getInnertube = createInnertubeLoader(fetchFunction, options.userAgent)
   const searcher = createSearcher(getInnertube)
   const channels = createChannelReader(getInnertube)
+  const playlists = createPlaylistReader(getInnertube)
 
   async function getChannelIcon(channelId: string): Promise<string> {
     const innertube = await getInnertube()
@@ -442,6 +448,7 @@ export function createYoutube(options: YoutubeOptions): YoutubeClient {
     getComments,
     getChannelIcon,
     getChannelVideos: (request) => channels.videos(request),
+    getPlaylist: (request) => playlists.videos(request),
     reloadStreaming,
     search: (request) => searcher.search(request),
     startSession() {

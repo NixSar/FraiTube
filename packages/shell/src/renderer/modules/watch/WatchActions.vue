@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { formatClock } from '../../../shared/history'
-import { controls, reloadVideo } from './nowPlaying'
+import { controls, historyVideoOf, playback, reloadVideo } from './nowPlaying'
 import { embedLink, watchLink } from './shareLinks'
+import { videoToAdd } from '../playlists/store'
 
 const props = defineProps<{ videoId: string }>()
 
@@ -26,6 +27,14 @@ const copyNotice = ref<{ kind: LinkKind; text: string }>()
 let copyNoticeTimer: ReturnType<typeof setTimeout> | undefined
 const share = useTemplateRef<HTMLDivElement>('share')
 const menu = useTemplateRef<HTMLDivElement>('menu')
+
+/** Opens the dialog that adds the playing video to one of the user's own playlists. */
+function addToPlaylist(): void {
+  const video = playback.value
+  if (video) {
+    videoToAdd.value = historyVideoOf(video)
+  }
+}
 
 function link(kind: LinkKind): string {
   const seconds = withStart.value ? startAt.value : undefined
@@ -109,6 +118,14 @@ onBeforeUnmount(() => {
     @click="reloadVideo"
   >
     Reload
+  </button>
+  <button
+    v-if="playback?.videoId === videoId"
+    type="button"
+    class="action"
+    @click="addToPlaylist"
+  >
+    Add to playlist
   </button>
   <div
     ref="share"

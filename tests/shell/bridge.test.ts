@@ -4,6 +4,7 @@ import {
   isAppPath,
   isChannelVideosRequest,
   isCommentsRequest,
+  isPlaylistRequest,
   isProxyRequest,
   isSearchRequest,
   isSuggestionText,
@@ -69,12 +70,13 @@ describe('isSearchRequest', () => {
     expect(isSearchRequest({ query: 'cats', filter: 'channels', continuation: token })).toBe(true)
     expect(isSearchRequest({ query: 'news', filter: 'live' })).toBe(true)
     expect(isSearchRequest({ query: 'news', filter: 'shorts' })).toBe(true)
+    expect(isSearchRequest({ query: 'news', filter: 'playlists' })).toBe(true)
   })
 
   it('refuses empty or long queries, unknown filters and bad tokens', () => {
     expect(isSearchRequest({ query: '   ', filter: 'all' })).toBe(false)
     expect(isSearchRequest({ query: 'a'.repeat(MAX_QUERY_LENGTH + 1), filter: 'all' })).toBe(false)
-    expect(isSearchRequest({ query: 'cats', filter: 'playlists' })).toBe(false)
+    expect(isSearchRequest({ query: 'cats', filter: 'movies' })).toBe(false)
     expect(isSearchRequest({ query: 'cats', filter: 'all', continuation: 'abc' })).toBe(false)
     expect(isSearchRequest(null)).toBe(false)
   })
@@ -88,6 +90,24 @@ describe('isSuggestionText', () => {
     expect(isSuggestionText('a'.repeat(MAX_QUERY_LENGTH + 1))).toBe(false)
     expect(isSuggestionText(5)).toBe(false)
     expect(isSuggestionText(undefined)).toBe(false)
+  })
+})
+
+describe('isPlaylistRequest', () => {
+  const playlistId = 'PLabcdefghijklmnopqrstuvwxyz012345'
+
+  it('accepts a playlist with an optional ID from an earlier page', () => {
+    expect(isPlaylistRequest({ playlistId })).toBe(true)
+    expect(isPlaylistRequest({ playlistId, continuation: '123e4567-e89b-42d3-a456-426614174000' })).toBe(true)
+  })
+
+  it('refuses a missing playlist, bad tokens and anything that is not a request', () => {
+    expect(isPlaylistRequest({})).toBe(false)
+    expect(isPlaylistRequest({ playlistId: 42 })).toBe(false)
+    expect(isPlaylistRequest({ playlistId, continuation: 'abc' })).toBe(false)
+    expect(isPlaylistRequest({ playlistId, continuation: 7 })).toBe(false)
+    expect(isPlaylistRequest(null)).toBe(false)
+    expect(isPlaylistRequest(playlistId)).toBe(false)
   })
 })
 
@@ -109,7 +129,8 @@ describe('isChannelVideosRequest', () => {
     expect(isChannelVideosRequest({ channelId, query: 7 })).toBe(false)
     expect(isChannelVideosRequest({ channelId, tab: 'shorts' })).toBe(true)
     expect(isChannelVideosRequest({ channelId, tab: 'videos', continuation: token })).toBe(true)
-    expect(isChannelVideosRequest({ channelId, tab: 'playlists' })).toBe(false)
+    expect(isChannelVideosRequest({ channelId, tab: 'playlists' })).toBe(true)
+    expect(isChannelVideosRequest({ channelId, tab: 'community' })).toBe(false)
   })
 
   it('refuses a missing channel, bad tokens and anything that is not a request', () => {

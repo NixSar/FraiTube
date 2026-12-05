@@ -2,8 +2,8 @@
 import type { FraiTubeModule, NavItem } from '@fraitube/app-api'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
-import { isShortsLink, videoIdFromLink } from '@fraitube/youtube/ids'
 import { splitNav } from './sideNav'
+import { linkTarget } from './searchLink'
 import { newWindowPath, newWindowTitle } from './newWindow'
 import { canSearch, historySteps, keyStep, mouseStep, type Step } from './backForward'
 import { rememberScroll } from './scrollRestore'
@@ -210,9 +210,9 @@ function closeList(): void {
 }
 
 /**
- * A YouTube video link opens the video, a Shorts link marked as a short; anything else is searched and
- * saved in the search history. A search always runs fresh: what was kept for its text is forgotten,
- * and a search that already shows runs again.
+ * A YouTube video link opens the video, a Shorts link marked as a short, and a playlist link opens
+ * the playlist; anything else is searched and saved in the search history. A search always runs
+ * fresh: what was kept for its text is forgotten, and a search that already shows runs again.
  */
 function search(): void {
   closeList()
@@ -220,10 +220,10 @@ function search(): void {
   if (!text) {
     return
   }
-  const videoId = videoIdFromLink(text)
-  if (videoId) {
+  const link = linkTarget(text)
+  if (link) {
     query.value = ''
-    void router.push({ name: 'watch', params: { videoId }, query: isShortsLink(text) ? { short: '1' } : {} })
+    void router.push(link)
   } else {
     // When saving fails, the search still runs.
     window.fraitube.addSearch(text).catch(() => undefined)

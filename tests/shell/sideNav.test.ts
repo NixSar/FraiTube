@@ -9,7 +9,7 @@ describe('side navigation', () => {
       .map(([route, order]) => ({ route, label: route, order, bottom: bottom.has(route) }))
       .sort((a, b) => a.order - b.order)
     expect(splitNav(nav).map((group) => [group.name, group.items.map((item) => item.route)])).toEqual([
-      ['top', ['subscriptions', 'favorites', 'history']],
+      ['top', ['subscriptions', 'favorites', 'playlists', 'history']],
       ['bottom', ['channels', 'settings', 'about']]
     ])
   })

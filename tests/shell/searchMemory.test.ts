@@ -13,7 +13,7 @@ function video(id: string): VideoResult {
 }
 
 function kept(...videoIds: string[]): KeptSearch {
-  return { videos: videoIds.map(video), channels: [], shorts: [], continuation: 'next' }
+  return { videos: videoIds.map(video), channels: [], shorts: [], playlists: [], continuation: 'next' }
 }
 
 describe('createSearchMemory', () => {
@@ -54,8 +54,8 @@ describe('createSearchMemory', () => {
 
   it('keeps no token for a search without a next page', () => {
     const memory = createSearchMemory()
-    memory.keep('cats', 'all', { videos: [], channels: [], shorts: [] })
-    expect(memory.get('cats', 'all')).toEqual({ videos: [], channels: [], shorts: [] })
+    memory.keep('cats', 'all', { videos: [], channels: [], shorts: [], playlists: [] })
+    expect(memory.get('cats', 'all')).toEqual({ videos: [], channels: [], shorts: [], playlists: [] })
   })
 
   it('drops the search used longest ago once it holds too many', () => {
@@ -116,9 +116,11 @@ describe('createSearchMemory', () => {
 describe('addPage', () => {
   it('adds each video, short and channel once, and takes the page\'s token', () => {
     const channel = { id: 'UC1', name: 'One', handle: '', subscribersText: '', avatar: '' }
-    const search: KeptSearch = { videos: [video('a')], channels: [channel], shorts: [video('s')], continuation: 'next' }
-    addPage(search, { videos: [video('a'), video('s'), video('b')], channels: [channel], shorts: [video('a'), video('t')], continuation: 'later' })
+    const playlist = { id: 'PLabcdefghijklmnopqrstuvwxyz012345', title: 'List', channelId: 'UC1', channelName: 'One', videoCountText: '3 videos', thumbnail: '' }
+    const search: KeptSearch = { videos: [video('a')], channels: [channel], shorts: [video('s')], playlists: [playlist], continuation: 'next' }
+    addPage(search, { videos: [video('a'), video('s'), video('b')], channels: [channel], shorts: [video('a'), video('t')], playlists: [playlist, { ...playlist, id: 'PLabcdefghijklmnopqrstuvwxyz012346' }], continuation: 'later' })
     expect(search.videos.map((found) => found.id)).toEqual(['a', 'b'])
+    expect(search.playlists.map((found) => found.id)).toEqual(['PLabcdefghijklmnopqrstuvwxyz012345', 'PLabcdefghijklmnopqrstuvwxyz012346'])
     expect(search.shorts.map((found) => found.id)).toEqual(['s', 't'])
     expect(search.channels).toEqual([channel])
     expect(search.continuation).toBe('later')
@@ -126,8 +128,8 @@ describe('addPage', () => {
 
   it('leaves no token after the last page', () => {
     const search = kept('a')
-    addPage(search, { videos: [video('b')], channels: [], shorts: [] })
-    expect(search).toEqual({ videos: [video('a'), video('b')], channels: [], shorts: [] })
+    addPage(search, { videos: [video('b')], channels: [], shorts: [], playlists: [] })
+    expect(search).toEqual({ videos: [video('a'), video('b')], channels: [], shorts: [], playlists: [] })
   })
 })
 

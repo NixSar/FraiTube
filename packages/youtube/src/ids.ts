@@ -48,6 +48,31 @@ export function isShortsLink(input: string): boolean {
   }
 }
 
+/** A playlist, a channel's uploads list or an album. Mixes and lists that need an account have other IDs. */
+const PLAYLIST_ID = /^(PL|UU|OL|FL)[\w-]{10,62}$/
+const PLAYLIST_PATHS = new Set(['/playlist', '/watch'])
+
+export function isPlaylistId(value: unknown): value is string {
+  return typeof value === 'string' && PLAYLIST_ID.test(value)
+}
+
+/** Returns the playlist ID from a YouTube playlist link, or from a video link that names its playlist, or undefined. */
+export function playlistIdFromLink(input: string): string | undefined {
+  const text = input.trim()
+  let url: URL
+  try {
+    url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`)
+  } catch {
+    return undefined
+  }
+  const host = url.hostname.toLowerCase()
+  if (host !== 'youtu.be' && !(VIDEO_HOSTS.has(host) && PLAYLIST_PATHS.has(url.pathname))) {
+    return undefined
+  }
+  const candidate = url.searchParams.get('list')
+  return isPlaylistId(candidate) ? candidate : undefined
+}
+
 /**
  * Returns the video ID from a YouTube video link, or undefined. Unlike parseVideoId, a bare ID is not
  * taken as a video, since an eleven-letter search word looks the same.

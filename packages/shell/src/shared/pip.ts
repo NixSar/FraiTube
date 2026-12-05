@@ -29,21 +29,23 @@ export function pipBounds(workArea: Area): Area {
 
 /**
  * The in-app path of a video's PiP page or watch page, starting at the given second, with the
- * subtitle track to turn on: a track ID, or empty for subtitles off.
+ * subtitle track to turn on: a track ID, or empty for subtitles off, and the playlist the video
+ * plays through.
  */
-function videoPath(page: 'pip' | 'watch', videoId: string, seconds: number, subtitles?: string): string {
+function videoPath(page: 'pip' | 'watch', videoId: string, seconds: number, subtitles?: string, list?: string): string {
   const track = subtitles === undefined ? '' : `&cc=${encodeURIComponent(subtitles)}`
-  return `/${page}/${videoId}?t=${Math.max(0, Math.floor(seconds))}${track}`
+  const playlist = list === undefined ? '' : `&list=${encodeURIComponent(list)}`
+  return `/${page}/${videoId}?t=${Math.max(0, Math.floor(seconds))}${track}${playlist}`
 }
 
-/** The in-app path of the PiP page for a video, starting at the given second, with its subtitles. */
-export function pipPath(videoId: string, seconds: number, subtitles?: string): string {
-  return videoPath('pip', videoId, seconds, subtitles)
+/** The in-app path of the PiP page for a video, starting at the given second, with its subtitles and playlist. */
+export function pipPath(videoId: string, seconds: number, subtitles?: string, list?: string): string {
+  return videoPath('pip', videoId, seconds, subtitles, list)
 }
 
-/** The in-app path of a video's watch page, starting at the given second, with its subtitles. */
-export function watchPath(videoId: string, seconds: number, subtitles?: string): string {
-  return videoPath('watch', videoId, seconds, subtitles)
+/** The in-app path of a video's watch page, starting at the given second, with its subtitles and playlist. */
+export function watchPath(videoId: string, seconds: number, subtitles?: string, list?: string): string {
+  return videoPath('watch', videoId, seconds, subtitles, list)
 }
 
 /** Longest subtitle track ID accepted from a page or a link. */

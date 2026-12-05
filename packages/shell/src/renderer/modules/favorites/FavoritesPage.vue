@@ -9,6 +9,7 @@ import VideoCard from '../../components/VideoCard.vue'
 import VideoGrid from '../../components/VideoGrid.vue'
 import { playInNewWindowItem } from '../../components/videoMenu'
 import { useWatchedMenuItem, useWatchProgress } from '../history/progress'
+import { addToPlaylistItem } from '../playlists/store'
 import { useFavoriteMenuItem, useFavorites } from './store'
 
 /** The favorite videos, the last added first. */
@@ -57,7 +58,7 @@ onBeforeUnmount(() => {
           :channel-name="favorite.channelName"
           :channel-avatar="favorite.channelAvatar"
           :details="[`Added ${timeAgo(favorite.addedAt, now)}`]"
-          :menu-items="[playInNewWindowItem(favorite.videoId, favorite.short), watchedItem(favorite), favoriteItem(favorite)]"
+          :menu-items="[playInNewWindowItem(favorite.videoId, favorite.short), watchedItem(favorite), favoriteItem(favorite), addToPlaylistItem(favorite)]"
           :short="favorite.short"
         />
       </li>

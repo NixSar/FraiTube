@@ -18,6 +18,10 @@ export const ICONS = {
   favorites: [
     { d: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z' }
   ],
+  playlists: [
+    { d: 'M4 6h12M4 11h12M4 16h7' },
+    { d: 'M15 14v6l5-3z', fill: true }
+  ],
   history: [
     { d: circle(12, 12, 9) },
     { d: 'M12 7v5l3 2' }

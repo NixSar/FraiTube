@@ -61,6 +61,7 @@ const props = defineProps<{
   waitForHandOver?: boolean
   startSubtitles?: string
   steps?: VideoSteps
+  stepsInBar?: boolean
 }>()
 /**
  * `pip`: the PiP button was pressed, after leaving full screen. `offPage` means the player is kept
@@ -69,8 +70,9 @@ const props = defineProps<{
  * says it can carry on from the other player, which `takeOver` does.
  * `startSubtitles` is the subtitle track a moved video brings, empty for off.
  * `ended`: the video played to its end.
- * `steps`, given on a phone, puts Previous, Play or Pause and Next in the middle of the video;
- * `previous` and `next` say those were pressed.
+ * `steps` puts Previous, Play or Pause and Next in the middle of the video, as on a phone, or with
+ * `stepsInBar` Previous and Next beside Play in the control bar; `previous` and `next` say those
+ * were pressed.
  */
 const emit = defineEmits<{ pip: []; readyToTakeOver: []; ended: []; previous: []; next: [] }>()
 
@@ -1304,7 +1306,7 @@ onBeforeUnmount(() => {
       </p>
     </div>
     <div
-      v-if="steps"
+      v-if="steps && !stepsInBar"
       class="middle"
       @dblclick.stop
     >
@@ -1410,6 +1412,20 @@ onBeforeUnmount(() => {
       </div>
       <div class="bar">
         <button
+          v-if="steps && stepsInBar"
+          type="button"
+          class="icon-button"
+          title="Previous video"
+          aria-label="Previous video"
+          :disabled="!steps.previous"
+          @click="emit('previous')"
+        >
+          <AppIcon
+            name="previous"
+            :size="18"
+          />
+        </button>
+        <button
           type="button"
           class="icon-button"
           :title="paused ? 'Play' : 'Pause'"
@@ -1418,6 +1434,20 @@ onBeforeUnmount(() => {
         >
           <AppIcon
             :name="paused ? 'play' : 'pause'"
+            :size="18"
+          />
+        </button>
+        <button
+          v-if="steps && stepsInBar"
+          type="button"
+          class="icon-button"
+          title="Next video"
+          aria-label="Next video"
+          :disabled="!steps.next"
+          @click="emit('next')"
+        >
+          <AppIcon
+            name="next"
             :size="18"
           />
         </button>

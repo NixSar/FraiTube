@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { YTNodes, type Helpers, type Innertube } from 'youtubei.js'
-import { fromShortsLockup, opensShort, toVideo } from './search'
+import { fromShortsLockup, opensShort, toPlaylistCard, toVideo } from './search'
 import type { ChannelInfo, ChannelVideosPage, ChannelVideosRequest, VideoResult } from './types'
 
 type YTNode = Helpers.YTNode
 type Thumbnail = { url: string; width: number }
-/** A page of channel videos that can load its next page. */
+/** A page of channel videos or playlists that can load its next page. */
 interface VideosFeed {
   readonly videos: readonly YTNode[]
+  readonly playlists?: readonly YTNode[]
   readonly has_continuation: boolean
   getContinuation(): Promise<VideosFeed>
 }
@@ -92,12 +93,12 @@ export interface ChannelReader {
 }
 
 export function createChannelReader(getInnertube: () => Promise<Innertube>): ChannelReader {
-  const pending = new Map<string, { feed: VideosFeed; channel: ChannelInfo }>()
+  const pending = new Map<string, { feed: VideosFeed; channel: ChannelInfo; playlists: boolean }>()
 
-  function remember(feed: VideosFeed, channel: ChannelInfo): string | undefined {
+  function remember(feed: VideosFeed, channel: ChannelInfo, playlists = false): string | undefined {
     if (!feed.has_continuation) return undefined
     const token = randomUUID()
-    pending.set(token, { feed, channel })
+    pending.set(token, { feed, channel, playlists })
     for (const oldest of pending.keys()) {
       if (pending.size <= REMEMBERED_PAGES) break
       pending.delete(oldest)
@@ -127,6 +128,12 @@ export function createChannelReader(getInnertube: () => Promise<Innertube>): Cha
     return { videos, continuation: remember(feed, channel) }
   }
 
+  /** A page of the channel's Playlists tab; a playlist that names no channel is the channel's own. */
+  function playlistsPage(feed: VideosFeed, channel: ChannelInfo): Omit<ChannelVideosPage, 'channel'> {
+    const playlists = (feed.playlists ?? []).map((node) => toPlaylistCard(node, channel)).filter((playlist) => playlist !== undefined)
+    return { videos: [], playlists, continuation: remember(feed, channel, true) }
+  }
+
   return {
     async videos(request) {
       if (request.continuation) {
@@ -134,8 +141,10 @@ export function createChannelReader(getInnertube: () => Promise<Innertube>): Cha
         if (!previous) {
           throw new Error('This channel page has expired. Open the channel again.')
         }
+        // A page that fails to load keeps its token, so it can be asked for again.
+        const next = await previous.feed.getContinuation()
         pending.delete(request.continuation)
-        return page(await previous.feed.getContinuation(), previous.channel)
+        return previous.playlists ? playlistsPage(next, previous.channel) : page(next, previous.channel)
       }
       const found = await (await getInnertube()).getChannel(request.channelId)
       const header = found.header?.is(YTNodes.PageHeader) ? found.header.content : undefined
@@ -160,6 +169,12 @@ export function createChannelReader(getInnertube: () => Promise<Innertube>): Cha
           return { channel, videos: [] }
         }
         feed = await found.getShorts()
+      } else if (request.tab === 'playlists') {
+        // A channel without a Playlists tab has no playlists.
+        if (!found.has_playlists) {
+          return { channel, videos: [], playlists: [] }
+        }
+        return { channel, ...playlistsPage(await found.getPlaylists(), channel) }
       } else {
         feed = found.has_videos ? await found.getVideos() : found
       }

@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { normalizeAvatar } from '@fraitube/subscriptions'
-import type { ChannelResult, SearchFilter, VideoResult } from '@fraitube/youtube/types'
+import type { ChannelResult, PlaylistInfo, SearchFilter, VideoResult } from '@fraitube/youtube/types'
 import { SettingKey, shortsShown } from '../../../shared/settings'
 import { settings } from '../../settings'
 import ChannelAvatar from '../subscriptions/ChannelAvatar.vue'
@@ -10,7 +10,11 @@ import VideoCard from '../../components/VideoCard.vue'
 import VideoGrid from '../../components/VideoGrid.vue'
 import { cardBadge, cardDetails } from '../../components/videoCard'
 import { usePaging } from '../../components/paging'
+import type { VideoMenuItem } from '../../components/videoMenu'
 import { useWatchProgress } from '../history/progress'
+import PlaylistCard from '../playlists/PlaylistCard.vue'
+import { addToPlaylistItem } from '../playlists/store'
+import { savedVideo } from '../playlists/videos'
 import SubscribeButton from '../subscriptions/SubscribeButton.vue'
 import { useSubscriptions } from '../subscriptions/store'
 import { addPage, isExpiredSearch, searchMemory, searchRuns, type KeptSearch } from './searchMemory'
@@ -20,7 +24,8 @@ const FILTERS: { value: SearchFilter; label: string }[] = [
   { value: 'videos', label: 'Videos' },
   { value: 'live', label: 'Live' },
   { value: 'shorts', label: 'Shorts' },
-  { value: 'channels', label: 'Channels' }
+  { value: 'channels', label: 'Channels' },
+  { value: 'playlists', label: 'Playlists' }
 ]
 
 const route = useRoute()
@@ -32,12 +37,19 @@ const videos = ref<VideoResult[]>([])
 const channels = ref<ChannelResult[]>([])
 /** The search's shorts, kept with its results and shown in a row of their own while Show Shorts is on. */
 const shorts = ref<VideoResult[]>([])
+/** The search's playlists, shown in a row of their own. */
+const playlists = ref<PlaylistInfo[]>([])
 const continuation = ref<string>()
 const loading = ref(false)
 const error = ref('')
 const { progressOf } = useWatchProgress()
 const { shown, hasMore, showMore } = usePaging(() => videos.value)
 let searchId = 0
+
+/** A found video's menu; a card of the Shorts row is saved as a short. */
+function menuItems(video: VideoResult, short = false): VideoMenuItem[] {
+  return [addToPlaylistItem(savedVideo(video, short))]
+}
 
 function currentQuery(): string {
   const q = route.query['q']
@@ -62,6 +74,7 @@ async function load(more: boolean): Promise<void> {
     videos.value = kept?.videos ?? []
     channels.value = kept?.channels ?? []
     shorts.value = kept?.shorts ?? []
+    playlists.value = kept?.playlists ?? []
     continuation.value = kept?.continuation
     error.value = ''
     if (kept) {
@@ -83,7 +96,7 @@ async function load(more: boolean): Promise<void> {
       }
       return
     }
-    const search: KeptSearch = { videos: videos.value, channels: channels.value, shorts: shorts.value }
+    const search: KeptSearch = { videos: videos.value, channels: channels.value, shorts: shorts.value, playlists: playlists.value }
     addPage(search, page)
     continuation.value = search.continuation
     searchMemory.keep(query, filter, search, withShorts)
@@ -175,6 +188,26 @@ watch(searchRuns, () => {
     </section>
 
     <section
+      v-if="playlists.length > 0"
+      class="group"
+    >
+      <h2>Playlists</h2>
+      <VideoGrid :has-more="false">
+        <li
+          v-for="playlist in playlists"
+          :key="playlist.id"
+        >
+          <PlaylistCard
+            :playlist-id="playlist.id"
+            :title="playlist.title"
+            :thumbnail="playlist.thumbnail"
+            :details="[playlist.channelName, playlist.videoCountText]"
+          />
+        </li>
+      </VideoGrid>
+    </section>
+
+    <section
       v-if="showShorts && shorts.length > 0"
       class="group"
     >
@@ -193,6 +226,7 @@ watch(searchRuns, () => {
             :channel-name="video.channelName"
             :channel-avatar="normalizeAvatar(video.channelAvatar)"
             :details="[video.viewsText, video.publishedText]"
+            :menu-items="menuItems(video, true)"
             short
           />
         </li>
@@ -222,13 +256,14 @@ watch(searchRuns, () => {
             :channel-name="video.channelName"
             :channel-avatar="normalizeAvatar(video.channelAvatar)"
             :details="[video.viewsText, video.publishedText]"
+            :menu-items="menuItems(video)"
           />
         </li>
       </VideoGrid>
     </section>
 
     <p
-      v-if="!loading && !error && !continuation && videos.length === 0 && channels.length === 0 && !(showShorts && shorts.length > 0) && currentQuery()"
+      v-if="!loading && !error && !continuation && videos.length === 0 && channels.length === 0 && playlists.length === 0 && !(showShorts && shorts.length > 0) && currentQuery()"
       class="meta"
     >
       No results.

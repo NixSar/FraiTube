@@ -4,6 +4,8 @@ import type { VideoResult } from '@fraitube/youtube/types'
 import VideoCard from '../../components/VideoCard.vue'
 import { cardBadge } from '../../components/videoCard'
 import { useWatchProgress } from '../history/progress'
+import { addToPlaylistItem } from '../playlists/store'
+import { savedVideo } from '../playlists/videos'
 
 /**
  * The watch page's "Perhaps This Next" section: the videos YouTube lists beside the playing one,
@@ -37,6 +39,7 @@ const { progressOf } = useWatchProgress()
           :channel-name="video.channelName"
           :channel-avatar="normalizeAvatar(video.channelAvatar)"
           :details="[video.viewsText, video.publishedText]"
+          :menu-items="[addToPlaylistItem(savedVideo(video))]"
         />
       </li>
     </ul>

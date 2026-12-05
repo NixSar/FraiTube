@@ -185,10 +185,13 @@ export interface PoTokenRequest {
 
 export type MintPoToken = (request: PoTokenRequest) => Promise<string>
 
-export type SearchFilter = 'all' | 'videos' | 'live' | 'channels' | 'shorts'
+export type SearchFilter = 'all' | 'videos' | 'live' | 'channels' | 'shorts' | 'playlists'
 
 /** The error of a search asked for a next page that is no longer kept. */
 export const SEARCH_EXPIRED_MESSAGE = 'These search results have expired. Search again.'
+
+/** The error of a playlist asked for a next page that is no longer kept. */
+export const PLAYLIST_EXPIRED_MESSAGE = 'This playlist page has expired. Open the playlist again.'
 
 export interface SearchRequest {
   query: string
@@ -209,7 +212,7 @@ export interface VideoResult {
   publishedText: string
   thumbnail: string
   isLive: boolean
-  /** True for a short, on a channel page; search results keep their shorts in a list of their own. */
+  /** True for a short, on a channel page and in a playlist; search results keep their shorts in a list of their own. */
   isShort?: boolean
 }
 
@@ -231,22 +234,51 @@ export interface ChannelInfo {
   avatar: string
 }
 
-/** The tabs of a channel page that list videos. */
-export type ChannelTab = 'videos' | 'shorts'
+/** The tabs of a channel page: its videos, its shorts and its playlists. */
+export type ChannelTab = 'videos' | 'shorts' | 'playlists'
 
 export interface ChannelVideosRequest {
   channelId: string
   /** Searches inside the channel instead of listing its newest videos. */
   query?: string
-  /** Lists the channel's shorts instead of its videos; a search covers both. */
+  /** Lists the channel's shorts or playlists instead of its videos; a search covers videos and shorts. */
   tab?: ChannelTab
   /** Token from an earlier page of the same channel or search, to load the next one. */
   continuation?: string
 }
 
-/** A page of a channel's videos, newest first, or of its search results. The first page also carries the channel. */
+/**
+ * A page of a channel's videos, newest first, of its search results, or of its playlists. The first
+ * page also carries the channel.
+ */
 export interface ChannelVideosPage {
   channel?: ChannelInfo
+  videos: VideoResult[]
+  /** The page's playlists, on the Playlists tab. */
+  playlists?: PlaylistInfo[]
+  continuation?: string
+}
+
+/** A YouTube playlist, as its page shows it on top and as its card shows it. Texts are empty when YouTube gives none. */
+export interface PlaylistInfo {
+  id: string
+  title: string
+  channelId: string
+  channelName: string
+  /** For example "42 videos". */
+  videoCountText: string
+  thumbnail: string
+}
+
+export interface PlaylistRequest {
+  playlistId: string
+  /** Token from an earlier page of the same playlist, to load the next one. */
+  continuation?: string
+}
+
+/** A page of a playlist's videos, in the playlist's order. The first page also carries the playlist. */
+export interface PlaylistPage {
+  playlist?: PlaylistInfo
   videos: VideoResult[]
   continuation?: string
 }
@@ -256,5 +288,6 @@ export interface SearchPage {
   channels: ChannelResult[]
   /** The page's shorts, kept apart from its videos. */
   shorts: VideoResult[]
+  playlists: PlaylistInfo[]
   continuation?: string
 }
