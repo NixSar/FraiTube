@@ -7,7 +7,8 @@ import {
   PLAYLIST_FULL_MESSAGE,
   PLAYLIST_GONE_MESSAGE,
   playlistsSchema,
-  TOO_MANY_PLAYLISTS_MESSAGE
+  TOO_MANY_PLAYLISTS_MESSAGE,
+  type PlaylistLimits
 } from '../../packages/shell/src/main/playlistsStore'
 import {
   afterMove,
@@ -73,9 +74,9 @@ const youtubeInfo = {
   thumbnail: 'https://i.ytimg.com/vi/aaaaaaaaaaa/hqdefault.jpg'
 }
 
-function store(storage = open()): ReturnType<typeof createPlaylistsStore> {
+function store(storage = open(), limits?: PlaylistLimits): ReturnType<typeof createPlaylistsStore> {
   let time = 100
-  return createPlaylistsStore(storage, () => time++)
+  return createPlaylistsStore(storage, () => time++, undefined, limits)
 }
 
 describe('createPlaylistsStore', () => {
@@ -208,14 +209,10 @@ describe('createPlaylistsStore', () => {
   })
 
   it('refuses a playlist once the app stores as many as it can, and still saves one it has again', () => {
-    const storage = open()
-    const playlists = store(storage)
+    const playlists = store(open(), { playlists: 3, videos: MAX_PLAYLIST_VIDEOS })
     playlists.saveYoutube(youtubeInfo)
-    const stored = storage.records('playlists')
-    for (let index = 1; index < MAX_PLAYLISTS; index++) {
-      const id = randomUUID()
-      stored.put(id, { id, name: `List ${index}`, createdAt: 1 })
-    }
+    playlists.create('List 1')
+    playlists.create('List 2')
     expect(() => playlists.create('One more')).toThrow(TOO_MANY_PLAYLISTS_MESSAGE)
     expect(() => playlists.saveYoutube({ ...youtubeInfo, id: 'PLabcdefghijklmnopqrstuvwxyz012346' })).toThrow(TOO_MANY_PLAYLISTS_MESSAGE)
     expect(() => playlists.saveYoutube({ ...youtubeInfo, videoCountText: '43 videos' })).not.toThrow()
@@ -240,15 +237,12 @@ describe('createPlaylistsStore', () => {
   })
 
   it('refuses a video once the playlist is full', () => {
-    const storage = open()
-    const playlists = store(storage)
+    const playlists = store(open(), { playlists: MAX_PLAYLISTS, videos: 2 })
     const { id } = playlists.create('List')
-    const items = storage.records<PlaylistVideo>('playlist_items')
-    for (let index = 0; index < MAX_PLAYLIST_VIDEOS; index++) {
-      const videoId = `v${String(index).padStart(10, '0')}`
-      items.put(`${id}/${videoId}`, { ...video(videoId), position: index + 1, addedAt: 1 })
-    }
+    playlists.add(id, b)
+    playlists.add(id, c)
     expect(() => playlists.add(id, a)).toThrow(PLAYLIST_FULL_MESSAGE)
+    expect(() => playlists.add(id, b)).not.toThrow()
   })
 
   it('keeps the videos two computers added to the same playlist, in a steady order', () => {

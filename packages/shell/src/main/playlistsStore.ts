@@ -58,7 +58,18 @@ export interface PlaylistsStore {
   tidy(): boolean
 }
 
-export function createPlaylistsStore(storage: Storage, now: () => number = Date.now, newId: () => string = () => crypto.randomUUID()): PlaylistsStore {
+/** The most the store holds: playlists in all, and videos in one playlist. */
+export interface PlaylistLimits {
+  playlists: number
+  videos: number
+}
+
+export function createPlaylistsStore(
+  storage: Storage,
+  now: () => number = Date.now,
+  newId: () => string = () => crypto.randomUUID(),
+  limits: PlaylistLimits = { playlists: MAX_PLAYLISTS, videos: MAX_PLAYLIST_VIDEOS }
+): PlaylistsStore {
   const playlists = storage.records<StoredPlaylist>('playlists')
   const items = storage.records<PlaylistVideo>('playlist_items')
 
@@ -80,7 +91,7 @@ export function createPlaylistsStore(storage: Storage, now: () => number = Date.
   }
 
   function refuseWhenFull(): void {
-    if (playlists.list().filter((record) => isStoredPlaylist(record.value)).length >= MAX_PLAYLISTS) {
+    if (playlists.list().filter((record) => isStoredPlaylist(record.value)).length >= limits.playlists) {
       throw new Error(TOO_MANY_PLAYLISTS_MESSAGE)
     }
   }
@@ -153,7 +164,7 @@ export function createPlaylistsStore(storage: Storage, now: () => number = Date.
         return
       }
       const current = videosOf(playlistId)
-      if (current.length >= MAX_PLAYLIST_VIDEOS) {
+      if (current.length >= limits.videos) {
         throw new Error(PLAYLIST_FULL_MESSAGE)
       }
       items.put(itemKey(playlistId, video.videoId), {
