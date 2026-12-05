@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   compareVersions,
+  createUpdateCore,
   downloadPercent,
   isInstallerFor,
   isVersion,
@@ -215,6 +216,42 @@ describe('showsBanner', () => {
     expect(showsBanner({ status: 'current', currentVersion: '0.9.6' }, '')).toBe(false)
     expect(showsBanner({ status: 'failed', currentVersion: '0.9.6', error: 'GitHub answered 500' }, '')).toBe(false)
     expect(showsBanner({ status: 'checking', currentVersion: '0.9.6' }, '')).toBe(false)
+  })
+})
+
+describe('the update check and download both apps share', () => {
+  function core(keeps: boolean) {
+    const saved: string[] = []
+    const updates = createUpdateCore({
+      version: () => '0.9.0',
+      platform: 'win32',
+      arch: 'x64',
+      action: 'install',
+      fetch: async () => new Response(JSON.stringify(reply()), { status: 200 }),
+      saveFile: async (file) => {
+        saved.push(file.name)
+      },
+      keepsDownload: async () => keeps,
+      announceState: () => undefined,
+      announceDownload: () => undefined
+    })
+    return { updates, saved }
+  }
+
+  it('keeps a finished download that is still there', async () => {
+    const { updates, saved } = core(true)
+    await updates.check()
+    await updates.startDownload()
+    expect(await updates.startDownload()).toMatchObject({ status: 'done', version: '0.9.6' })
+    expect(saved).toEqual(['FraiTube-0.9.6-setup.exe'])
+  })
+
+  it('downloads again when the finished download is gone', async () => {
+    const { updates, saved } = core(false)
+    await updates.check()
+    await updates.startDownload()
+    await updates.startDownload()
+    expect(saved).toHaveLength(2)
   })
 })
 

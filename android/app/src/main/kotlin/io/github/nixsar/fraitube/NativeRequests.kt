@@ -52,6 +52,60 @@ internal fun isPlainAddress(url: URL): Boolean {
     }
 }
 
+private const val MAX_REDIRECTS = 5
+private const val CONNECT_TIMEOUT_MS = 30_000
+private const val READ_TIMEOUT_MS = 60_000
+private val REDIRECTS = setOf(301, 302, 303, 307, 308)
+
+/**
+ * Opens an address and follows its redirects, each only to a plain address that `allowed` accepts,
+ * and returns the last connection, whose status is read from it. `prepare` sets each step's headers.
+ * A POST goes on as a GET where browsers do the same. Throws when a redirect is refused.
+ */
+internal fun connectFollowingRedirects(
+    start: URL,
+    startMethod: String,
+    startBody: ByteArray?,
+    allowed: (URL) -> Boolean,
+    prepare: (connection: HttpURLConnection, url: URL) -> Unit
+): HttpURLConnection {
+    var url = start
+    var method = startMethod
+    var body = startBody
+    repeat(MAX_REDIRECTS + 1) {
+        val connection = url.openConnection() as HttpURLConnection
+        connection.instanceFollowRedirects = false
+        connection.requestMethod = method
+        connection.connectTimeout = CONNECT_TIMEOUT_MS
+        connection.readTimeout = READ_TIMEOUT_MS
+        connection.useCaches = false
+        prepare(connection, url)
+
+        val sent = body
+        if (method == "POST" && sent != null) {
+            connection.doOutput = true
+            connection.setFixedLengthStreamingMode(sent.size)
+            connection.outputStream.use { it.write(sent) }
+        }
+
+        val status = connection.responseCode
+        val location = connection.getHeaderField("Location")
+        if (status in REDIRECTS && location != null) {
+            connection.disconnect()
+            val next = URL(url, location)
+            require(isPlainAddress(next) && allowed(next)) { "Redirect refused" }
+            if (status == 303 || method == "POST" && status != 307 && status != 308) {
+                method = "GET"
+                body = null
+            }
+            url = next
+            return@repeat
+        }
+        return connection
+    }
+    throw IOException("Too many redirects")
+}
+
 /**
  * Makes the network requests a page asks for. A page registers a request with its body and gets an
  * ID; it then fetches its own address with that ID, and the answer streams back as that fetch's body.
@@ -102,18 +156,7 @@ internal class NativeRequests(
     }
 
     private fun perform(request: Pending): WebResourceResponse {
-        var url = request.url
-        var method = request.method
-        var body = request.body
-
-        repeat(MAX_REDIRECTS + 1) {
-            val connection = url.openConnection() as HttpURLConnection
-            connection.instanceFollowRedirects = false
-            connection.requestMethod = method
-            connection.connectTimeout = CONNECT_TIMEOUT_MS
-            connection.readTimeout = READ_TIMEOUT_MS
-            connection.useCaches = false
-
+        val connection = connectFollowingRedirects(request.url, request.method, request.body, allowed) { connection, url ->
             var namesLanguage = false
             for ((name, value) in request.headers + extraHeaders(url)) {
                 val lower = name.lowercase()
@@ -126,30 +169,8 @@ internal class NativeRequests(
             if (!namesLanguage) {
                 connection.setRequestProperty("Accept-Language", "en-US,en")
             }
-
-            val sent = body
-            if (method == "POST" && sent != null) {
-                connection.doOutput = true
-                connection.setFixedLengthStreamingMode(sent.size)
-                connection.outputStream.use { it.write(sent) }
-            }
-
-            val status = connection.responseCode
-            val location = connection.getHeaderField("Location")
-            if (status in REDIRECTS && location != null) {
-                connection.disconnect()
-                val next = URL(url, location)
-                require(isPlainAddress(next) && allowed(next)) { "Redirect refused" }
-                if (status == 303 || method == "POST" && status != 307 && status != 308) {
-                    method = "GET"
-                    body = null
-                }
-                url = next
-                return@repeat
-            }
-            return respond(connection, status)
         }
-        throw IOException("Too many redirects")
+        return respond(connection, connection.responseCode)
     }
 
     private fun respond(connection: HttpURLConnection, status: Int): WebResourceResponse {
@@ -200,11 +221,6 @@ internal class NativeRequests(
     private fun encode(text: String): String = URLEncoder.encode(text, "UTF-8").replace("+", "%20")
 
     private companion object {
-        const val MAX_REDIRECTS = 5
-        const val CONNECT_TIMEOUT_MS = 30_000
-        const val READ_TIMEOUT_MS = 60_000
-        val REDIRECTS = setOf(301, 302, 303, 307, 308)
-
         /** Headers the connection sets itself. */
         val SKIPPED_REQUEST_HEADERS = setOf("host", "content-length", "accept-encoding", "connection", "user-agent")
 

@@ -194,10 +194,13 @@ export function createBridge(): FraiTubeBridge {
       await awaitNative((callId) => native.installUpdate(callId))
     },
     notify: (version) => native.notifyUpdate(version),
+    isVisible: () => document.visibilityState === 'visible',
     announceState: updateStateChanged.announce,
     announceDownload: updateDownloadChanged.announce
   })
-  setTimeout(() => void updates.checkOnStart(), START_CHECK_DELAY_MS)
+  // Opened on the About page, by the update notification's tap, the check runs at once, so the page
+  // shows the newer version.
+  setTimeout(() => void updates.checkOnStart(), window.location.hash.startsWith('#/about') ? 0 : START_CHECK_DELAY_MS)
 
   const syncStatusChanged = createEvent<[status: SyncStatus]>()
   const sync = createSyncService({

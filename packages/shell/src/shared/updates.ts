@@ -140,6 +140,126 @@ export function showsBanner(state: UpdateState, dismissedVersion: unknown): bool
   return !isVersion(dismissedVersion) || compareVersions(latest.version, dismissedVersion) > 0
 }
 
+const CHECK_TIMEOUT_MS = 15_000
+
+function errorText(cause: unknown): string {
+  return cause instanceof Error ? cause.message : String(cause)
+}
+
+export interface UpdateCoreOptions {
+  /** The version running here, read at each check. */
+  version(): string
+  /** The system and processor whose installer is looked for. */
+  platform: string
+  arch: string
+  action: DownloadState['action']
+  /** Fetches from GitHub; each app adds what its own requests need. */
+  fetch(url: string, init: RequestInit): Promise<Response>
+  /** Saves the release's file, checked against its SHA-256. Rejects with the reason it failed. */
+  saveFile(file: UpdateFile, onProgress: (received: number) => void): Promise<void>
+  /** False when the download must not start, such as when the user said no. */
+  mayDownload?(): Promise<boolean>
+  /** Whether a finished download of this file is still there to use. */
+  keepsDownload?(file: UpdateFile): Promise<boolean>
+  announceState(state: UpdateState): void
+  announceDownload(download: DownloadState): void
+}
+
+export interface UpdateCore {
+  state(): UpdateState
+  download(): DownloadState
+  check(): Promise<UpdateState>
+  startDownload(): Promise<DownloadState>
+  /** Marks a finished download as failed with the reason, so it can be downloaded again. */
+  dropDownload(error: string): void
+}
+
+/** The update check and download the desktop and the phone share. Each app saves and installs the file its own way. */
+export function createUpdateCore(options: UpdateCoreOptions): UpdateCore {
+  const { action } = options
+  let state: UpdateState = { status: 'idle', currentVersion: options.version() }
+  let download: DownloadState = { status: 'idle', received: 0, total: 0, action }
+  let checking: Promise<UpdateState> | undefined
+  let downloading: Promise<DownloadState> | undefined
+
+  function setState(next: UpdateState): void {
+    state = next
+    options.announceState(state)
+  }
+
+  function setDownload(next: DownloadState): void {
+    download = next
+    options.announceDownload(download)
+  }
+
+  async function fetchLatest(): Promise<UpdateState> {
+    const version = options.version()
+    setState({ ...state, status: 'checking', currentVersion: version, error: undefined })
+    try {
+      const response = await options.fetch(LATEST_RELEASE_API, {
+        headers: { Accept: 'application/vnd.github+json' },
+        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS)
+      })
+      if (!response.ok) {
+        throw new Error(`GitHub answered ${response.status}`)
+      }
+      const latest = readRelease(await response.json(), options.platform, options.arch)
+      if (!latest) {
+        throw new Error('GitHub\'s answer could not be read')
+      }
+      setState({ status: compareVersions(latest.version, version) > 0 ? 'available' : 'current', currentVersion: version, latest })
+    } catch (cause) {
+      setState({ status: 'failed', currentVersion: version, error: errorText(cause) })
+    }
+    return state
+  }
+
+  async function save(file: UpdateFile, version: string): Promise<DownloadState> {
+    if (options.mayDownload && !await options.mayDownload()) {
+      return download
+    }
+    setDownload({ status: 'downloading', version, received: 0, total: file.size, action })
+    try {
+      await options.saveFile(file, (received) => {
+        setDownload({ ...download, received })
+      })
+      setDownload({ status: 'done', version, received: file.size, total: file.size, action })
+    } catch (cause) {
+      setDownload({ ...download, status: 'failed', error: errorText(cause) })
+    }
+    return download
+  }
+
+  return {
+    state: () => state,
+    download: () => download,
+    check() {
+      checking ??= fetchLatest().finally(() => {
+        checking = undefined
+      })
+      return checking
+    },
+    /** Downloads the newer release's file once; a finished download that is still there is kept. */
+    async startDownload() {
+      const latest = state.latest
+      if (state.status !== 'available' || !latest?.file) {
+        throw new Error('No update to download')
+      }
+      const file = latest.file
+      if (download.status === 'done' && download.version === latest.version && (await options.keepsDownload?.(file) ?? true)) {
+        return download
+      }
+      downloading ??= save(file, latest.version).finally(() => {
+        downloading = undefined
+      })
+      return downloading
+    },
+    dropDownload(error) {
+      setDownload({ ...download, status: 'failed', received: 0, error })
+    }
+  }
+}
+
 /** Whole percent of a download, 0 while its size is unknown. */
 export function downloadPercent(state: Pick<DownloadState, 'received' | 'total'>): number {
   return state.total > 0 ? Math.min(100, Math.floor((state.received / state.total) * 100)) : 0

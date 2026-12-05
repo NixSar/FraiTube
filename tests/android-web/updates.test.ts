@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createUpdateService, phoneSettingKey, type UpdateServiceOptions } from '../../packages/android-web/src/updates'
+import { createUpdateService, FILE_GONE, phoneSettingKey, type UpdateServiceOptions } from '../../packages/android-web/src/updates'
 import { SettingKey } from '../../packages/shell/src/shared/settings'
 
 const DIGEST = 'a'.repeat(64)
@@ -57,6 +57,7 @@ function service(overrides: Partial<UpdateServiceOptions> = {}, settings: [strin
     notify: (version) => {
       fakes.notified.push(version)
     },
+    isVisible: () => false,
     announceState: () => undefined,
     announceDownload: () => undefined,
     ...overrides
@@ -95,6 +96,13 @@ describe('the update check on start', () => {
   it('shows no notification for a version whose banner was dismissed', async () => {
     const { updates, fakes } = service({}, [[SettingKey.checkUpdatesPhone, true], [SettingKey.dismissedUpdate, '1.1.0']])
     await updates.checkOnStart()
+    expect(fakes.notified).toEqual([])
+  })
+
+  it('shows no notification while FraiTube is on screen, where the banner tells of the newer version', async () => {
+    const { updates, fakes } = service({ isVisible: () => true }, [[SettingKey.checkUpdatesPhone, true]])
+    await updates.checkOnStart()
+    expect(updates.state().status).toBe('available')
     expect(fakes.notified).toEqual([])
   })
 
@@ -161,5 +169,32 @@ describe('the install', () => {
     await updates.startDownload()
     await updates.install()
     expect(fakes.installed).toBe(1)
+  })
+
+  it('offers the download again when Android cleared the downloaded file', async () => {
+    const { updates, fakes } = service({
+      installFile: async () => {
+        throw new Error(FILE_GONE)
+      }
+    }, [[SettingKey.githubUpdatesAccepted, true]])
+    await updates.check()
+    await updates.startDownload()
+    await updates.install()
+    expect(updates.download()).toMatchObject({ status: 'failed', error: 'The downloaded file is gone, download it again' })
+
+    expect(await updates.startDownload()).toMatchObject({ status: 'done' })
+    expect(fakes.saved).toHaveLength(2)
+  })
+
+  it('passes on any other reason the install failed', async () => {
+    const { updates } = service({
+      installFile: async () => {
+        throw new Error('The install was canceled')
+      }
+    }, [[SettingKey.githubUpdatesAccepted, true]])
+    await updates.check()
+    await updates.startDownload()
+    await expect(updates.install()).rejects.toThrow('The install was canceled')
+    expect(updates.download().status).toBe('done')
   })
 })

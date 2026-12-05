@@ -71,7 +71,7 @@ if (checksOnOpen) {
         :disabled="update.status === 'checking'"
         @click="check"
       >
-        {{ update.status === 'idle' ? 'Check for updates' : 'Check again' }}
+        {{ update.status === 'idle' && !checksOnOpen ? 'Check for updates' : 'Check again' }}
       </button>
     </div>
 

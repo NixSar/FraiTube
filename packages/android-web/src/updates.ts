@@ -1,20 +1,19 @@
 import type { SettingValue } from '@fraitube/app-api/settings'
 import { SettingKey } from '../../shell/src/shared/settings'
 import {
-  compareVersions,
-  LATEST_RELEASE_API,
-  readRelease,
+  createUpdateCore,
   showsBanner,
   type DownloadState,
   type UpdateFile,
   type UpdateState
 } from '../../shell/src/shared/updates'
 
-const CHECK_TIMEOUT_MS = 15_000
-
 /** The question asked before the first download, since an update from GitHub does not pass through F-Droid. */
 const CONSENT_TITLE = 'Download from GitHub'
 const CONSENT_MESSAGE = 'Updates from GitHub skip F-Droid\'s checks. Download from GitHub?'
+
+/** The Android side's answer when Android cleared the downloaded file from the app's cache. */
+export const FILE_GONE = 'The downloaded file is gone, download it again'
 
 /**
  * The setting the phone keeps in place of a synced one. Check for updates when FraiTube starts reads and
@@ -41,6 +40,8 @@ export interface UpdateServiceOptions {
   installFile(): Promise<void>
   /** Shows the notification that a newer version is out. */
   notify(version: string): void
+  /** Whether FraiTube is on screen, where the banner already tells of a newer version. */
+  isVisible(): boolean
   announceState(state: UpdateState): void
   announceDownload(download: DownloadState): void
 }
@@ -55,105 +56,56 @@ export interface UpdateService {
   checkOnStart(): Promise<void>
 }
 
-function errorText(cause: unknown): string {
-  return cause instanceof Error ? cause.message : String(cause)
-}
-
 /** The update check, download and install of the Android app, the same steps as on the desktop. */
 export function createUpdateService(options: UpdateServiceOptions): UpdateService {
   const { settings } = options
-  let state: UpdateState = { status: 'idle', currentVersion: options.version }
-  let download: DownloadState = { status: 'idle', received: 0, total: 0, action: 'install' }
-  let checking: Promise<UpdateState> | undefined
-  let downloading: Promise<DownloadState> | undefined
-
-  function setState(next: UpdateState): void {
-    state = next
-    options.announceState(state)
-  }
-
-  function setDownload(next: DownloadState): void {
-    download = next
-    options.announceDownload(download)
-  }
-
-  async function fetchLatest(): Promise<UpdateState> {
-    const version = options.version
-    setState({ ...state, status: 'checking', currentVersion: version, error: undefined })
-    try {
-      const response = await options.fetch(LATEST_RELEASE_API, {
-        headers: { Accept: 'application/vnd.github+json' },
-        signal: AbortSignal.timeout(CHECK_TIMEOUT_MS)
-      })
-      if (!response.ok) {
-        throw new Error(`GitHub answered ${response.status}`)
+  const core = createUpdateCore({
+    version: () => options.version,
+    platform: 'android',
+    arch: 'all',
+    action: 'install',
+    fetch: (url, init) => options.fetch(url, init),
+    saveFile: options.saveFile,
+    async mayDownload() {
+      if (settings.get(SettingKey.githubUpdatesAccepted) === true) {
+        return true
       }
-      const latest = readRelease(await response.json(), 'android', 'all')
-      if (!latest) {
-        throw new Error('GitHub\'s answer could not be read')
-      }
-      setState({ status: compareVersions(latest.version, version) > 0 ? 'available' : 'current', currentVersion: version, latest })
-    } catch (cause) {
-      setState({ status: 'failed', currentVersion: version, error: errorText(cause) })
-    }
-    return state
-  }
-
-  function check(): Promise<UpdateState> {
-    checking ??= fetchLatest().finally(() => {
-      checking = undefined
-    })
-    return checking
-  }
-
-  async function save(file: UpdateFile, version: string): Promise<DownloadState> {
-    if (settings.get(SettingKey.githubUpdatesAccepted) !== true) {
       if (!await options.confirm(CONSENT_TITLE, CONSENT_MESSAGE, 'Download')) {
-        return download
+        return false
       }
       settings.set(SettingKey.githubUpdatesAccepted, true)
-    }
-    setDownload({ status: 'downloading', version, received: 0, total: file.size, action: 'install' })
-    try {
-      await options.saveFile(file, (received) => {
-        setDownload({ ...download, received })
-      })
-      setDownload({ status: 'done', version, received: file.size, total: file.size, action: 'install' })
-    } catch (cause) {
-      setDownload({ ...download, status: 'failed', error: errorText(cause) })
-    }
-    return download
-  }
+      return true
+    },
+    announceState: options.announceState,
+    announceDownload: options.announceDownload
+  })
 
   return {
-    state: () => state,
-    download: () => download,
-    check,
-    async startDownload() {
-      const latest = state.latest
-      if (state.status !== 'available' || !latest?.file) {
-        throw new Error('No update to download')
-      }
-      if (download.status === 'done' && download.version === latest.version) {
-        return download
-      }
-      downloading ??= save(latest.file, latest.version).finally(() => {
-        downloading = undefined
-      })
-      return downloading
-    },
+    state: core.state,
+    download: core.download,
+    check: core.check,
+    startDownload: core.startDownload,
     async install() {
-      if (download.status !== 'done') {
+      if (core.download().status !== 'done') {
         throw new Error('Request refused')
       }
-      await options.installFile()
+      try {
+        await options.installFile()
+      } catch (cause) {
+        // Android may clear the app's cache; the Download button then comes back with the reason.
+        if (cause instanceof Error && cause.message === FILE_GONE) {
+          core.dropDownload(FILE_GONE)
+          return
+        }
+        throw cause
+      }
     },
     async checkOnStart() {
       if (settings.get(SettingKey.checkUpdatesPhone) !== true) {
         return
       }
-      const found = await check()
-      if (showsBanner(found, settings.get(SettingKey.dismissedUpdate)) && found.latest) {
+      const found = await core.check()
+      if (showsBanner(found, settings.get(SettingKey.dismissedUpdate)) && found.latest && !options.isVisible()) {
         options.notify(found.latest.version)
       }
     }

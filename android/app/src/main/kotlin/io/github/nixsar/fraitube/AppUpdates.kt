@@ -20,6 +20,7 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 private fun isPlainHttps(url: URL): Boolean = url.protocol == "https" && url.port == -1 && url.userInfo == null
@@ -101,6 +102,9 @@ internal class AppUpdates(
     @Volatile
     private var downloaded = false
 
+    /** True while a download runs. */
+    private val downloading = AtomicBoolean(false)
+
     private val installStatus = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             val callId = intent.getStringExtra(EXTRA_CALL_ID) ?: return
@@ -129,11 +133,12 @@ internal class AppUpdates(
 
     init {
         val filter = IntentFilter(ACTION_INSTALL_STATUS)
+        // Only FraiTube holds the permission, so other apps cannot send fake install answers.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            activity.registerReceiver(installStatus, filter, Context.RECEIVER_NOT_EXPORTED)
+            activity.registerReceiver(installStatus, filter, INTERNAL_PERMISSION, null, Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
-            activity.registerReceiver(installStatus, filter)
+            activity.registerReceiver(installStatus, filter, INTERNAL_PERMISSION, null)
         }
     }
 
@@ -149,7 +154,11 @@ internal class AppUpdates(
             null
         }
         val bytes = size.toLongOrNull()
-        if (url == null || !isPlainAddress(url) || !isReleaseFileAddress(url) || bytes == null || bytes <= 0 || !SHA256.matches(sha256)) {
+        // One download at a time, since every download writes the same partial file.
+        if (url == null || !isPlainAddress(url) || !isReleaseFileAddress(url) || bytes == null || bytes <= 0 || bytes > MAX_UPDATE_BYTES ||
+            !SHA256.matches(sha256) ||
+            !downloading.compareAndSet(false, true)
+        ) {
             answer(callId, false, "Request refused")
             return
         }
@@ -163,50 +172,44 @@ internal class AppUpdates(
                 answer(callId, false, error.message ?: "The download failed")
             } catch (error: IllegalArgumentException) {
                 answer(callId, false, error.message ?: "The download failed")
+            } finally {
+                downloading.set(false)
             }
         }
     }
 
     /** Opens the download, following GitHub's redirects only to its file servers. */
     private fun open(start: URL): InputStream {
-        var url = start
-        repeat(MAX_REDIRECTS + 1) {
-            val connection = url.openConnection() as HttpURLConnection
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = CONNECT_TIMEOUT_MS
-            connection.readTimeout = READ_TIMEOUT_MS
-            connection.useCaches = false
+        val connection = connectFollowingRedirects(start, "GET", null, { isReleaseFileAddress(it) || isReleaseRedirectAddress(it) }) { connection, _ ->
             connection.setRequestProperty("User-Agent", "FraiTube")
-            val status = connection.responseCode
-            val location = connection.getHeaderField("Location")
-            if (status in REDIRECTS && location != null) {
-                connection.disconnect()
-                val next = URL(url, location)
-                require(isPlainAddress(next) && (isReleaseFileAddress(next) || isReleaseRedirectAddress(next))) { "Redirect refused" }
-                url = next
-                return@repeat
-            }
-            if (status != 200) {
-                connection.disconnect()
-                throw IOException("GitHub answered $status")
-            }
-            return connection.inputStream
         }
-        throw IOException("Too many redirects")
+        val status = connection.responseCode
+        if (status != 200) {
+            connection.disconnect()
+            throw IOException("GitHub answered $status")
+        }
+        return connection.inputStream
     }
 
     /** Hands the downloaded file to Android's installer, which asks the user to confirm. */
     fun install(callId: String) {
-        if (!downloaded || !file.isFile) {
+        if (!downloaded) {
             answer(callId, false, "Request refused")
             return
         }
+        // Android may clear the app's cache while FraiTube is in the background.
+        if (!file.isFile) {
+            downloaded = false
+            answer(callId, false, FILE_GONE)
+            return
+        }
         thread {
+            val installer = activity.packageManager.packageInstaller
+            var sessionId: Int? = null
             try {
-                val installer = activity.packageManager.packageInstaller
                 val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 params.setAppPackageName(activity.packageName)
-                val sessionId = installer.createSession(params)
+                sessionId = installer.createSession(params)
                 installer.openSession(sessionId).use { session ->
                     file.inputStream().use { input ->
                         session.openWrite("FraiTube.apk", 0, file.length()).use { output ->
@@ -220,10 +223,24 @@ internal class AppUpdates(
                     session.commit(pending.intentSender)
                 }
             } catch (error: IOException) {
+                abandon(installer, sessionId)
                 answer(callId, false, error.message ?: "The update was not installed")
             } catch (error: SecurityException) {
+                abandon(installer, sessionId)
                 answer(callId, false, error.message ?: "The update was not installed")
             }
+        }
+    }
+
+    /** Drops an install session that failed before it was handed over, so no copy of the APK stays behind. */
+    private fun abandon(installer: PackageInstaller, sessionId: Int?) {
+        if (sessionId == null) {
+            return
+        }
+        try {
+            installer.abandonSession(sessionId)
+        } catch (error: SecurityException) {
+            // The session is already gone.
         }
     }
 
@@ -242,7 +259,7 @@ internal class AppUpdates(
             PendingIntent.FLAG_IMMUTABLE
         )
         val notification = Notification.Builder(activity, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_play)
+            .setSmallIcon(R.drawable.ic_update)
             .setContentTitle("FraiTube $version is out")
             .setContentText("Tap to see it under Updates on the About page")
             .setContentIntent(open)
@@ -263,10 +280,15 @@ internal class AppUpdates(
         private const val EXTRA_CALL_ID = "callId"
         private const val CHANNEL_ID = "updates"
         private const val NOTIFICATION_ID = 2
-        private const val MAX_REDIRECTS = 5
-        private const val CONNECT_TIMEOUT_MS = 30_000
-        private const val READ_TIMEOUT_MS = 60_000
-        private val REDIRECTS = setOf(301, 302, 303, 307, 308)
+
+        /**
+         * The largest update download, so a wrong size in GitHub's reply cannot fill the phone. The release
+         * steps compare each APK with it, since every installed copy keeps the limit it was built with.
+         */
+        private const val MAX_UPDATE_BYTES = 16L * 1024 * 1024
+
+        /** The Android side's answer when the downloaded file was cleared; the page offers the download again. */
+        private const val FILE_GONE = "The downloaded file is gone, download it again"
         private val SHA256 = Regex("^[0-9a-f]{64}$")
     }
 }

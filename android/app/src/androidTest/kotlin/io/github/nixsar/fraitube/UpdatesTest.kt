@@ -1,5 +1,6 @@
 package io.github.nixsar.fraitube
 
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.ByteArrayInputStream
@@ -7,6 +8,8 @@ import java.io.File
 import java.io.IOException
 import java.net.URL
 import java.security.MessageDigest
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,7 +18,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/** The addresses the update check may reach, and the check of a downloaded file against its SHA-256. */
+/** The addresses the update check may reach, the check of a downloaded file against its SHA-256, and one download at a time. */
 @RunWith(AndroidJUnit4::class)
 class UpdatesTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -84,6 +87,27 @@ class UpdatesTest {
             assertEquals("The download is bigger than GitHub said", error.message)
         }
         assertFalse(target.exists())
+    }
+
+    @Test
+    fun aSecondDownloadIsRefusedWhileOneRuns() {
+        val answers = LinkedBlockingQueue<Pair<String, String>>()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var updates: AppUpdates
+            scenario.onActivity { activity ->
+                updates = AppUpdates(activity, { callId, ok, value -> answers.add(callId to if (ok) "done" else value) }, {})
+            }
+            val address = "https://github.com/NixSar/FraiTube/releases/download/v1.1.0/FraiTube-1.1.0.apk"
+            // The checksum is wrong on purpose, so the first download is never kept.
+            updates.download("first", address, "4313812", "0".repeat(64))
+            updates.download("second", address, "4313812", "0".repeat(64))
+
+            assertEquals("second" to "Request refused", answers.poll(10, TimeUnit.SECONDS))
+            val first = answers.poll(120, TimeUnit.SECONDS)
+            assertEquals("first", first?.first)
+            assertTrue(first?.second != "Request refused")
+            scenario.onActivity { updates.release() }
+        }
     }
 
     private fun sha256(bytes: ByteArray): String =

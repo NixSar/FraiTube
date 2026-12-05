@@ -28,6 +28,9 @@ import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONObject
 
+/** A permission only this app holds, asked of whoever sends it a play or pause wish or an install answer. */
+internal const val INTERNAL_PERMISSION = "io.github.nixsar.fraitube.permission.INTERNAL"
+
 /**
  * The app's only screen: a web view that shows the pages packed inside the app. The pages reach
  * YouTube through [NativeRequests], and YouTube's own scripts run in the [HiddenPage].
@@ -455,9 +458,6 @@ class MainActivity : Activity() {
         const val UPDATE_PATH = "/_up/"
         const val FILE_PATH = "/_file/"
         const val START_PAGE = "https://$APP_HOST/index.html"
-
-        /** A permission only this app holds, asked of whoever sends it a play or pause wish. */
-        const val INTERNAL_PERMISSION = "io.github.nixsar.fraitube.permission.INTERNAL"
 
         /** Leaving the app this soon after it opened another screen itself is that screen showing. */
         const val OPENED_BY_APP_MS = 1_500L
