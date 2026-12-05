@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto'
 import { createFeedCacheFile } from '../../packages/shell/src/main/feedCacheFile'
 import {
   createFeedService,
+  FEED_ABSENT_MAX_AGE_MS,
+  FEED_CONCURRENCY,
   FEED_MAX_AGE_MS,
   FEED_PROGRESS_INTERVAL_MS,
   readSavedFeed,
@@ -247,7 +249,7 @@ describe('createFeedService', () => {
     expect(FEED_PROGRESS_INTERVAL_MS).toBe(500)
     const feed = await service.get([gamersNexus, hardwareUnboxed, level1, { ...level1, id: 'UC0000000000000000000000' }], false)
 
-    // Four channels, four at a time: sent after the first, not after the next two within half a second, never after the last.
+    // Four channels, all at once: sent after the first, not after the next two within half a second, never after the last.
     expect(progress).toEqual([{ fetchedChannelIds: [GAMERS_NEXUS], fetched: 1, total: 4 }])
     expect(feed.videos.map((video) => video.id)).toContain('level1tech1')
   })
@@ -410,6 +412,115 @@ describe('createFeedService', () => {
     })
   })
 
+  describe('feeds a channel does not have', () => {
+    const saving = (): FeedCache & { saved: SavedFeed | undefined } => ({ saved: undefined, load() { return this.saved }, save(feed) { this.saved = feed } })
+
+    /** Gamers Nexus has no live and no Shorts feed; Hardware Unboxed has no videos feed, only the full one. */
+    function fetcher(requested: string[], liveStatus = 404): FetchText {
+      return async (url) => {
+        requested.push(url)
+        if (url === videosFeedUrl(GAMERS_NEXUS)) return { status: 200, text: rssFeed }
+        if (url === channelFeedUrl(HARDWARE_UNBOXED)) return { status: 200, text: feedWithVideo('hwunboxed01', '2026-11-21T10:00:00Z') }
+        if (url === liveFeedUrl(GAMERS_NEXUS)) return { status: liveStatus, text: '' }
+        return { status: 404, text: '' }
+      }
+    }
+
+    it('does not ask a feed again that answered 404, until a day has passed', async () => {
+      let time = 0
+      const requested: string[] = []
+      const service = createFeedService(fetcher(requested), () => time)
+      expect(FEED_ABSENT_MAX_AGE_MS).toBe(24 * 60 * 60_000)
+      await service.get([gamersNexus], false)
+      expect(requested).toEqual([videosFeedUrl(GAMERS_NEXUS), liveFeedUrl(GAMERS_NEXUS)])
+
+      requested.length = 0
+      time = FEED_ABSENT_MAX_AGE_MS - 1
+      const feed = await service.get([gamersNexus], true)
+      expect(requested).toEqual([videosFeedUrl(GAMERS_NEXUS)])
+      expect(feed.videos.map((video) => video.id)).toEqual(['l8qxFcaLSM4', 'KNVKzPHgg4M'])
+      expect(feed.failedChannels).toEqual([])
+
+      requested.length = 0
+      time = FEED_ABSENT_MAX_AGE_MS
+      await service.get([gamersNexus], true)
+      expect(requested).toEqual([videosFeedUrl(GAMERS_NEXUS), liveFeedUrl(GAMERS_NEXUS)])
+    })
+
+    it('asks again a feed that failed for another reason', async () => {
+      const requested: string[] = []
+      const service = createFeedService(fetcher(requested, 500), () => 0)
+      await service.get([gamersNexus], false)
+      requested.length = 0
+      await service.get([gamersNexus], true)
+      expect(requested).toContain(liveFeedUrl(GAMERS_NEXUS))
+    })
+
+    it('asks the full feed at once for a channel without a videos feed', async () => {
+      const requested: string[] = []
+      const service = createFeedService(fetcher(requested), () => 0)
+      await service.get([hardwareUnboxed], false)
+      expect(requested).toContain(videosFeedUrl(HARDWARE_UNBOXED))
+
+      requested.length = 0
+      const feed = await service.get([hardwareUnboxed], true)
+      expect(requested).toEqual([channelFeedUrl(HARDWARE_UNBOXED)])
+      expect(feed.videos.map((video) => video.id)).toEqual(['hwunboxed01'])
+    })
+
+    it('does not ask a missing Shorts feed again, and counts it as fetched', async () => {
+      const requested: string[] = []
+      const cache = saving()
+      const service = createFeedService(fetcher(requested), () => 0, undefined, cache, undefined, () => true)
+      await service.get([gamersNexus], false)
+      expect(requested).toContain(shortsFeedUrl(GAMERS_NEXUS))
+
+      requested.length = 0
+      await service.get([gamersNexus], true)
+      expect(requested).toEqual([videosFeedUrl(GAMERS_NEXUS)])
+      expect(cache.saved?.shortsMissing).toBeUndefined()
+    })
+
+    it('keeps what it noted between starts, and drops it for an unsubscribed channel', async () => {
+      const requested: string[] = []
+      const cache = saving()
+      await createFeedService(fetcher(requested), () => 0, undefined, cache).get([gamersNexus, hardwareUnboxed], false)
+      expect(Object.fromEntries(cache.saved?.absent ?? [])).toEqual({ [GAMERS_NEXUS]: { live: 0 }, [HARDWARE_UNBOXED]: { videos: 0, live: 0 } })
+
+      requested.length = 0
+      const restarted = createFeedService(fetcher(requested), () => 1000, undefined, cache)
+      await restarted.get([gamersNexus, hardwareUnboxed], true)
+      expect(requested.sort()).toEqual([videosFeedUrl(GAMERS_NEXUS), channelFeedUrl(HARDWARE_UNBOXED)].sort())
+
+      restarted.keepOnly([gamersNexus])
+      expect(cache.saved?.absent).toEqual([[GAMERS_NEXUS, { live: 0 }]])
+    })
+
+    it('asks a noted feed again when the note is ahead of the clock', async () => {
+      const requested: string[] = []
+      const cache = saving()
+      cache.saved = { fetchedAt: 0, absent: [[GAMERS_NEXUS, { live: 5000 }]], channels: [[GAMERS_NEXUS, []]] }
+      await createFeedService(fetcher(requested), () => 4000, undefined, cache).get([gamersNexus], true)
+      expect(requested).toContain(liveFeedUrl(GAMERS_NEXUS))
+    })
+  })
+
+  it('fetches eight channels at a time', async () => {
+    let running = 0
+    let most = 0
+    const channels = Array.from({ length: 20 }, (_, index) => ({ ...level1, id: `UC${String(index).padStart(22, '0')}` }))
+    const service = createFeedService(async (url) => {
+      if (isLiveFeed(url)) return { status: 404, text: '' }
+      most = Math.max(most, ++running)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      running--
+      return { status: 200, text: rssFeed }
+    })
+    await service.get(channels, false)
+    expect(FEED_CONCURRENCY).toBe(8)
+    expect(most).toBe(8)
+  })
+
   it('runs a request that differs from the one running after it, never beside it', async () => {
     let running = 0
     let most = 0
@@ -460,6 +571,14 @@ describe('readSavedFeed', () => {
     expect(readSavedFeed(JSON.stringify(saved))).toEqual(saved)
     expect(readSavedFeed(JSON.stringify({ ...saved, shortsMissing: [GAMERS_NEXUS, 5] }))).toEqual(saved)
     expect(readSavedFeed(JSON.stringify({ fetchedAt: 7, shortsMissing: [GAMERS_NEXUS], channels: [] }))).toEqual({ fetchedAt: 7, channels: [] })
+  })
+
+  it('reads the feeds noted as missing, and leaves out notes it cannot read', () => {
+    const saved: SavedFeed = { fetchedAt: 7, absent: [[GAMERS_NEXUS, { live: 3, shorts: 4 }], [LEVEL1_TECHS, { videos: 5 }]], channels: [[GAMERS_NEXUS, [video]]] }
+    expect(readSavedFeed(JSON.stringify(saved))).toEqual(saved)
+    expect(readSavedFeed(JSON.stringify({ ...saved, absent: [[GAMERS_NEXUS, { live: 3, shorts: 'no' }], [5, { live: 1 }], 'x', [LEVEL1_TECHS, {}]] })))
+      .toEqual({ fetchedAt: 7, absent: [[GAMERS_NEXUS, { live: 3 }]], channels: saved.channels })
+    expect(readSavedFeed(JSON.stringify({ ...saved, absent: 'none' }))).toEqual({ fetchedAt: 7, channels: saved.channels })
   })
 
   it('ignores text that is not a saved feed', () => {

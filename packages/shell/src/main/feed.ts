@@ -2,8 +2,10 @@ import { channelFeedUrl, liveFeedUrl, mapWithLimit, mergeFeeds, parseRssFeed, sh
 import type { Channel, Feed, FeedVideo } from '@fraitube/subscriptions/types'
 import type { FeedProgress } from '../shared/bridge'
 
-/** Feeds fetched at the same time. */
-export const FEED_CONCURRENCY = 4
+/** Channels fetched at the same time. */
+export const FEED_CONCURRENCY = 8
+/** How long a feed that answered 404 is not asked for again. */
+export const FEED_ABSENT_MAX_AGE_MS = 24 * 60 * 60_000
 /** How long a fetched feed is shown before new videos are fetched from YouTube again, unless the feed service is given another time. */
 export const FEED_MAX_AGE_MS = 60 * 60_000
 /** While channels are fetched, the channels fetched so far are sent at most this often. */
@@ -18,15 +20,23 @@ export interface FeedService {
   keepOnly(channels: readonly Channel[]): void
 }
 
+/** The feeds of one channel, by kind. */
+const FEED_KINDS = ['videos', 'live', 'shorts'] as const
+type FeedKind = (typeof FEED_KINDS)[number]
+
+/** When each of a channel's feeds last answered 404; a kind left out is not known to be missing. */
+export type AbsentFeeds = Partial<Record<FeedKind, number>>
+
 /**
  * The fetched feed as kept between starts: when it was fetched, whether the channels' Shorts feeds were
- * fetched too, the channels whose Shorts feed is still to be fetched, and each channel's videos, null
- * for a channel that failed.
+ * fetched too, the channels whose Shorts feed is still to be fetched, the feeds channels do not have,
+ * and each channel's videos, null for a channel that failed.
  */
 export interface SavedFeed {
   fetchedAt: number
   shorts?: boolean
   shortsMissing?: string[]
+  absent?: [string, AbsentFeeds][]
   channels: [string, FeedVideo[] | null][]
 }
 
@@ -54,16 +64,43 @@ function isSavedChannel(value: unknown): value is [string, FeedVideo[] | null] {
     (value[1] === null || (Array.isArray(value[1]) && value[1].every(isFeedVideo)))
 }
 
+/** The notes of missing feeds in a saved feed, without the ones that cannot be read. */
+function readAbsent(value: unknown): [string, AbsentFeeds][] {
+  if (!Array.isArray(value)) {
+    return []
+  }
+  const absent: [string, AbsentFeeds][] = []
+  for (const entry of value as unknown[]) {
+    if (!Array.isArray(entry) || typeof entry[0] !== 'string' || typeof entry[1] !== 'object' || entry[1] === null) {
+      continue
+    }
+    const noted = entry[1] as Record<string, unknown>
+    const feeds: AbsentFeeds = {}
+    for (const kind of FEED_KINDS) {
+      const at = noted[kind]
+      if (typeof at === 'number') {
+        feeds[kind] = at
+      }
+    }
+    if (Object.keys(feeds).length > 0) {
+      absent.push([entry[0], feeds])
+    }
+  }
+  return absent
+}
+
 /** Reads a saved feed, or undefined when the text is not one. */
 export function readSavedFeed(text: string): SavedFeed | undefined {
   try {
     const data = JSON.parse(text) as Partial<SavedFeed> | null
     if (typeof data?.fetchedAt === 'number' && Array.isArray(data.channels) && data.channels.every(isSavedChannel)) {
       const shortsMissing = Array.isArray(data.shortsMissing) ? data.shortsMissing.filter((id): id is string => typeof id === 'string') : []
+      const absent = readAbsent(data.absent)
       return {
         fetchedAt: data.fetchedAt,
         ...(data.shorts === true ? { shorts: true } : {}),
         ...(data.shorts === true && shortsMissing.length > 0 ? { shortsMissing } : {}),
+        ...(absent.length > 0 ? { absent } : {}),
         channels: data.channels
       }
     }
@@ -81,8 +118,9 @@ export function readSavedFeed(text: string): SavedFeed | undefined {
  * only. maxAgeMs gives how old a feed may be before it is fetched again, undefined for never.
  * While showShorts is true, each channel's Shorts feed is fetched too, a feed fetched without them is
  * fetched again, and so is a channel whose Shorts feed was not fetched or failed; while it is false, no
- * Shorts feed is fetched and every short is left out. A request that differs from the one running
- * waits for it to end.
+ * Shorts feed is fetched and every short is left out. A feed that answered 404 is noted, saved with the
+ * feed, and not asked for again for FEED_ABSENT_MAX_AGE_MS; a channel without a videos feed is asked
+ * for its full feed at once. A request that differs from the one running waits for it to end.
  */
 export function createFeedService(
   fetchText: FetchText,
@@ -99,11 +137,38 @@ export function createFeedService(
   let cached: { fetchedAt: number; shorts: boolean; shortsMissing: Set<string>; channels: Map<string, FeedVideo[] | undefined> } | undefined
   let cacheRead = false
   let loading: { key: string; feed: Promise<Feed> } | undefined
+  /** The feeds channels do not have, which outlive each fetched feed. */
+  const absent = new Map<string, AbsentFeeds>()
+
+  /** True while a channel's feed is noted as missing and the note is under a day old. */
+  function isAbsent(channelId: string, kind: FeedKind): boolean {
+    const at = absent.get(channelId)?.[kind]
+    // A note ahead of the clock, as after the clock was turned back, counts as old.
+    return at !== undefined && now() >= at && now() - at < FEED_ABSENT_MAX_AGE_MS
+  }
+
+  /** Notes that a channel's feed answered 404, or drops the note once it answered otherwise. */
+  function noteAbsent(channelId: string, kind: FeedKind, missing: boolean): void {
+    const feeds = { ...absent.get(channelId) }
+    if (missing) {
+      feeds[kind] = now()
+    } else {
+      delete feeds[kind]
+    }
+    if (Object.keys(feeds).length > 0) {
+      absent.set(channelId, feeds)
+    } else {
+      absent.delete(channelId)
+    }
+  }
 
   function readCache(): void {
     if (cacheRead) return
     cacheRead = true
     const saved = cache?.load()
+    for (const [id, feeds] of saved?.absent ?? []) {
+      absent.set(id, feeds)
+    }
     if (saved) {
       cached = {
         fetchedAt: saved.fetchedAt,
@@ -119,6 +184,7 @@ export function createFeedService(
       fetchedAt: fetched.fetchedAt,
       ...(fetched.shorts ? { shorts: true } : {}),
       ...(fetched.shorts && fetched.shortsMissing.size > 0 ? { shortsMissing: [...fetched.shortsMissing] } : {}),
+      ...(absent.size > 0 ? { absent: [...absent] } : {}),
       channels: [...fetched.channels].map(([id, videos]) => [id, videos ?? null])
     })
   }
@@ -131,6 +197,12 @@ export function createFeedService(
     }
     const subscribed = new Set(channels.map((channel) => channel.id))
     let dropped = false
+    for (const id of [...absent.keys()]) {
+      if (!subscribed.has(id)) {
+        absent.delete(id)
+        dropped = true
+      }
+    }
     for (const id of [...cached.channels.keys()]) {
       if (!subscribed.has(id)) {
         cached.channels.delete(id)
@@ -153,9 +225,12 @@ export function createFeedService(
   /** One channel's videos, or undefined when its videos feed could not be loaded. */
   async function loadVideos(channel: Channel): Promise<FeedVideo[] | undefined> {
     try {
-      let response = await fetchText(videosFeedUrl(channel.id))
       // Channels without a videos tab have no videos feed; their full feed still works.
-      if (response.status === 404) {
+      let response = isAbsent(channel.id, 'videos') ? undefined : await fetchText(videosFeedUrl(channel.id))
+      if (response) {
+        noteAbsent(channel.id, 'videos', response.status === 404)
+      }
+      if (!response || response.status === 404) {
         response = await fetchText(channelFeedUrl(channel.id))
       }
       return response.status === 200 ? readFeed(response.text, channel) : undefined
@@ -166,8 +241,12 @@ export function createFeedService(
 
   /** One channel's live streams; a channel without live streams has no live feed and gives none. */
   async function loadLiveStreams(channel: Channel): Promise<FeedVideo[]> {
+    if (isAbsent(channel.id, 'live')) {
+      return []
+    }
     try {
       const response = await fetchText(liveFeedUrl(channel.id))
+      noteAbsent(channel.id, 'live', response.status === 404)
       return response.status === 200 ? readFeed(response.text, channel).map((video) => ({ ...video, live: true })) : []
     } catch {
       return []
@@ -179,8 +258,12 @@ export function createFeedService(
    * shorts has no Shorts feed and gives none.
    */
   async function loadShorts(channel: Channel): Promise<FeedVideo[] | undefined> {
+    if (isAbsent(channel.id, 'shorts')) {
+      return []
+    }
     try {
       const response = await fetchText(shortsFeedUrl(channel.id))
+      noteAbsent(channel.id, 'shorts', response.status === 404)
       if (response.status === 200) {
         return readFeed(response.text, channel).map((video) => ({ ...video, short: true }))
       }
