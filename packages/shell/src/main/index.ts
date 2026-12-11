@@ -27,6 +27,7 @@ import { announceFeedProgress, registerSubscriptionHandlers } from './subscripti
 import { registerSyncHandlers, type SyncService } from './sync'
 import { createSubscriptionsStore, subscriptionsSchema } from './subscriptionsStore'
 import { registerUpdateHandlers } from './updates'
+import { withoutAppName } from './userAgent'
 import { createWebdavPasswordStore } from './webdavPassword'
 import { DEFAULT_WINDOW_SIZE, fitWindowSize, MIN_WINDOW_SIZE } from './windowSize'
 import appIcon from '../../build/icon.png?asset'
@@ -49,8 +50,7 @@ let sync: SyncService | undefined
 /** True once the sync before quitting has run, so the next quit goes ahead. */
 let syncedBeforeQuit = false
 
-// Present a plain Chrome user agent, without the Electron and app tokens.
-app.userAgentFallback = app.userAgentFallback.replace(/ (Electron|fraitube|@fraitube\/shell)\/\S+/gi, '')
+app.userAgentFallback = withoutAppName(app.userAgentFallback)
 
 /** Smallest part of a window, in pixels, that must be on a screen for a saved position to be reused. */
 const MIN_VISIBLE = 100

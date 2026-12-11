@@ -284,10 +284,9 @@ export function createYoutube(options: YoutubeOptions): YoutubeClient {
     const poToken = await options.mintPoToken(tokenRequest)
     player.po_token = poToken
 
-    let response = pageResponse
-    if (!response?.streamingData?.serverAbrStreamingUrl) {
-      response = await requestPlayer({ session, player, poToken }, videoId)
-    }
+    // YouTube answers streams started from the watch page's own player response with 403, so the
+    // streaming data always comes from a request that carries the token.
+    const response = await requestPlayer({ session, player, poToken }, videoId)
 
     const captions = readCaptionTracks(
       response.captions?.playerCaptionsTracklistRenderer?.captionTracks ?? [],

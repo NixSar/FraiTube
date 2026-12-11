@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released
+
+- Fewer videos that stop with "YouTube is limiting this connection": the app tells YouTube that it runs on Electron, and asks for each video's streams with its token.
+
 ## 1.2.0 - 2026-12-05
 
 - Playlists: open YouTube playlists from search, channel pages and links, save them, and make your own. A playlist plays through in order, with Previous and Next on the player, in picture-in-picture and in the phone's notification. Playlists sync.
