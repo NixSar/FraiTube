@@ -1,0 +1,113 @@
+package io.github.nixsar.fraitube
+
+import android.media.AudioManager
+import android.webkit.WebView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+import org.json.JSONTokener
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Plays five videos from YouTube, muted, and counts the playback tokens YouTube rejects. It needs
+ * the internet, and it passes only when every video plays and no token is rejected.
+ */
+@RunWith(AndroidJUnit4::class)
+class PlaybackTokenTest {
+    @Test
+    fun youtubeAcceptsThePlaybackTokens() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        // Granted here, so Android's question about notifications does not cover the app.
+        instrumentation.uiAutomation.grantRuntimePermission(context.packageName, "android.permission.POST_NOTIFICATIONS")
+        context.getSystemService(AudioManager::class.java).setStreamVolume(AudioManager.STREAM_MUSIC, 0, 0)
+
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var page: WebView
+            scenario.onActivity { activity ->
+                val field = MainActivity::class.java.getDeclaredField("webView")
+                field.isAccessible = true
+                page = field.get(activity) as WebView
+            }
+            val answers = LinkedBlockingQueue<String>()
+
+            /** Runs an expression that returns text in the app's page. */
+            fun run(expression: String): String {
+                scenario.onActivity { page.evaluateJavascript(expression) { answers.add(it ?: "null") } }
+                val answer = answers.poll(15, TimeUnit.SECONDS) ?: error("The page did not answer")
+                return JSONTokener(answer).nextValue() as? String ?: ""
+            }
+
+            fun waitFor(what: String, seconds: Int, expression: String): String {
+                repeat(seconds) {
+                    val answer = run(expression)
+                    if (answer.isNotEmpty()) return answer
+                    Thread.sleep(1000)
+                }
+                error("Waited $seconds seconds for $what")
+            }
+
+            waitFor("the app's page", 60, "(() => window.fraitube && typeof window.fraitube.search === 'function' ? 'ready' : '')()")
+
+            // Every fresh token the player asks for after the first follows a rejection by YouTube.
+            val wrapped = run(
+                """(() => {
+                  const api = window.fraitube
+                  const original = api.refreshPoToken
+                  window.__test = { rejected: 0, limited: 0, ids: '', error: '' }
+                  try { api.refreshPoToken = (...args) => { window.__test.rejected += 1; return original.apply(api, args) } } catch (error) { /* reported below */ }
+                  api.search({ query: 'mountain river nature', filter: 'videos' }).then(
+                    (found) => { window.__test.ids = found.videos.filter((video) => !video.isLive).slice(0, 5).map((video) => video.id).join(',') },
+                    (error) => { window.__test.error = String(error) }
+                  )
+                  return api.refreshPoToken !== original ? 'wrapped' : 'not wrapped'
+                })()"""
+            )
+            assertEquals("wrapped", wrapped)
+
+            val ids = waitFor("search results", 60, "(() => window.__test.error ? 'error ' + window.__test.error : window.__test.ids)()").split(',')
+            assertEquals("Search found: $ids", 5, ids.size)
+
+            val report = StringBuilder()
+            var played = 0
+            for (id in ids) {
+                run("(() => { location.hash = '/watch/$id'; return 'ok' })()")
+                var seconds = 0.0
+                var text = ""
+                for (tick in 0 until 60) {
+                    Thread.sleep(1000)
+                    val state = JSONObject(
+                        run(
+                            """(() => {
+                              const video = document.querySelector('.player video')
+                              const message = document.querySelector('.player .message')
+                              const text = message ? message.textContent.trim() : ''
+                              if (/limiting/i.test(text)) window.__test.limited += 1
+                              return JSON.stringify({ seconds: video ? video.currentTime : -1, text })
+                            })()"""
+                        )
+                    )
+                    seconds = state.getDouble("seconds")
+                    text = state.getString("text")
+                    if (seconds >= 10) break
+                }
+                if (seconds >= 10) played += 1
+                report.append("$id played ${seconds.toInt()} s, message \"$text\"; ")
+                run("(() => { document.querySelector('.player video')?.pause(); return 'ok' })()")
+            }
+
+            val counts = JSONObject(run("(() => JSON.stringify(window.__test))()"))
+            val summary = "played $played of ${ids.size}, rejected tokens ${counts.getInt("rejected")}, " +
+                "seconds showing the limiting message ${counts.getInt("limited")}; $report"
+            assertEquals(summary, ids.size, played)
+            assertEquals(summary, 0, counts.getInt("rejected"))
+            assertTrue(summary, counts.getInt("limited") == 0)
+        }
+    }
+}

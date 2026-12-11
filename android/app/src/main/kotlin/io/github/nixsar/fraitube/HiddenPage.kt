@@ -7,6 +7,7 @@ import android.os.Looper
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import java.net.URL
@@ -16,8 +17,13 @@ import org.json.JSONObject
  * A web view that is never shown. Its page has the address https://www.youtube.com/ and holds nothing
  * of the app: YouTube's playback token is made there, and YouTube's player script runs there. The
  * page is loaded anew for every task, and every request it makes goes through [NativeRequests].
+ *
+ * The page and its requests carry the web view's own browser name: YouTube compares the name with
+ * the browser the token is made in, and rejects the token when the two differ.
  */
-internal class HiddenPage(private val context: Context, userAgent: String) {
+internal class HiddenPage(private val context: Context) {
+    private val userAgent: String = WebSettings.getDefaultUserAgent(context)
+
     private class Task(val kind: String, val payload: String, val done: (Boolean, String) -> Unit) {
         /** Handed to the page with the task, and expected back with its answer. */
         val id: String = java.util.UUID.randomUUID().toString()
@@ -38,7 +44,7 @@ internal class HiddenPage(private val context: Context, userAgent: String) {
         context.assets.open("$WEB_ASSETS/hidden.html").bufferedReader().use { it.readText() }.replace("\"./", "\"$ASSET_PATH")
     }
 
-    private val webView: WebView by lazy { createWebView(userAgent) }
+    private val webView: WebView by lazy { createWebView() }
 
     /** Runs a task in a freshly loaded page, after the tasks already waiting. The answer arrives on the main thread. */
     fun run(kind: String, payload: String, done: (Boolean, String) -> Unit) {
@@ -79,10 +85,9 @@ internal class HiddenPage(private val context: Context, userAgent: String) {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun createWebView(userAgent: String): WebView {
+    private fun createWebView(): WebView {
         val view = WebView(context)
         view.settings.javaScriptEnabled = true
-        view.settings.userAgentString = userAgent
         view.settings.allowFileAccess = false
         view.settings.allowContentAccess = false
         // The size of a desktop screen, as on the desktop app.

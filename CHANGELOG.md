@@ -1,5 +1,9 @@
 # Changelog
 
+## Not released
+
+- Android: fewer videos that stop with "YouTube is limiting this connection". The playback token is made under the phone browser's own name, so YouTube accepts it.
+
 ## 1.2.1 - 2026-12-11
 
 - Fewer videos that stop with "YouTube is limiting this connection": the app tells YouTube that it runs on Electron, and asks for each video's streams with its token.

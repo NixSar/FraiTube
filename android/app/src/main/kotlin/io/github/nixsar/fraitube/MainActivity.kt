@@ -71,7 +71,7 @@ class MainActivity : Activity() {
 
         userAgent = desktopUserAgent(this)
         requests =NativeRequests(userAgent, ::isYoutubeAddress)
-        hidden = HiddenPage(this, userAgent)
+        hidden = HiddenPage(this)
         database = AppDatabase(this)
         // SponsorBlock's server is only ever asked to list segments.
         sponsorRequests = NativeRequests(userAgent, ::isSegmentsAddress, methods = setOf("GET"))
