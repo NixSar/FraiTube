@@ -1,6 +1,6 @@
 # Changelog
 
-## Not released
+## 1.2.2 - 2026-12-11
 
 - Android: fewer videos that stop with "YouTube is limiting this connection". The playback token is made under the phone browser's own name, so YouTube accepts it.
 
