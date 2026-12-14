@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A video YouTube answers with "Sign in to confirm you're not a bot" is loaded up to three more times, each with a fresh page and token.
+
 ## 1.2.2 - 2026-12-11
 
 - Android: fewer videos that stop with "YouTube is limiting this connection". The playback token is made under the phone browser's own name, so YouTube accepts it.

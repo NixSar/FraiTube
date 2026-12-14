@@ -3,6 +3,7 @@ import { runInNewContext } from 'node:vm'
 import { Constants, Platform, Player, Session, Utils } from 'youtubei.js'
 import { loadCaptions, readCaptionTracks, type CaptionSource, type FetchCaptionBody, type RawCaptionTrack } from './captions'
 import { readAbout } from './about'
+import { retriedOnBotCheck } from './botCheck'
 import { readChannelIcon } from './channelIcon'
 import { readChapters } from './chapters'
 import { createInnertubeLoader } from './innertube'
@@ -258,10 +259,15 @@ export function createYoutube(options: YoutubeOptions): YoutubeClient {
     return deciphered.toString()
   }
 
+  /** A video's playback, loaded again with a fresh watch page and token, up to three more times, while YouTube answers with its bot check. */
   async function getPlayback(videoId: string, onDetails?: (details: VideoDetails) => void): Promise<VideoPlayback> {
     if (!isVideoId(videoId)) {
       throw new Error('Invalid video ID')
     }
+    return retriedOnBotCheck(() => loadPlayback(videoId, onDetails))
+  }
+
+  async function loadPlayback(videoId: string, onDetails?: (details: VideoDetails) => void): Promise<VideoPlayback> {
 
     const page = await pages.load(videoId)
     const session = buildSession(page.ytConfig, fetchFunction)
