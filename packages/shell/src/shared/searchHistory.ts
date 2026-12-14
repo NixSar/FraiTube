@@ -53,6 +53,23 @@ export function pickedIndex(entries: readonly SearchEntry[], picked: string | un
 }
 
 /**
+ * What an arrow key does in the list under the search box: the entry one step down (1) or up (-1)
+ * is picked, and its text goes into the box. A step past the last entry or above the first picks no
+ * entry and brings back the typed text; the next step from there enters the list at its other end.
+ */
+export function stepPick(
+  entries: readonly SearchEntry[],
+  picked: string | undefined,
+  direction: 1 | -1,
+  typed: string
+): { picked: string | undefined; text: string } {
+  const count = entries.length
+  const next = pickedIndex(entries, picked) + direction
+  const entry = entries[next >= count ? -1 : next < -1 ? count - 1 : next]
+  return entry ? { picked: searchEntryKey(entry), text: entry.query } : { picked: undefined, text: typed }
+}
+
+/**
  * The entries under the search box: the shown past searches, then the suggestions, at most `limit`
  * entries. A suggestion that is among the shown past searches is left out, and one that is another
  * search of the history shows as that past search.

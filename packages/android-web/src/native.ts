@@ -95,6 +95,26 @@ export interface AppNative extends NativeRequests {
   notifyUpdate(version: string): void
   /** Runs a task in the hidden page; the answer arrives through `fraitubeNativeResult`. */
   run(callId: string, kind: string, payload: string): void
+  /** The size in bytes of one file of the verbose log, 0 when it does not exist. Throws for any other file name. */
+  logSize(name: string): number
+  /** Adds text to the end of one file of the verbose log. */
+  logAppend(name: string, text: string): void
+  /** Renames one file of the verbose log to another of its names, replacing the file there. */
+  logRename(from: string, to: string): void
+  /** Deletes one file of the verbose log. */
+  logRemove(name: string): void
+  /** Tells the Android side whether Verbose logging is on, so it keeps or drops what it notes itself. */
+  logSetEnabled(on: boolean): void
+  /** What the Android side noted since the last call: a JSON list of entries with `time` in milliseconds, `level` and `message`. */
+  logTakeEvents(): string
+  /** The Android version and the phone's model, for the log's first lines. */
+  systemInfo(): string
+  /**
+   * Asks with Android's save picker where to save a copy of the whole verbose log, under a suggested
+   * name. The answer arrives through `fraitubeNativeResult`: the saved file's name, or an empty text
+   * when no place was chosen.
+   */
+  saveLog(callId: string, name: string): void
 }
 
 /** A task the hidden page runs: minting a playback token, or running YouTube's player script. */

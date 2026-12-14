@@ -4,10 +4,12 @@ import type { WindowBounds } from '@fraitube/app-api/settings'
 import { openStorage, syncedTables, type ModuleSchema, type Storage } from '@fraitube/storage'
 import { syncSchema } from '@fraitube/sync'
 import { IpcChannel, isAppPath } from '../shared/bridge'
+import { DebugSettingKey } from '../shared/debugSettings'
 import { staysOnPage } from '../shared/navigation'
 import { allSettingDefinitions, feedMaxAgeMs, SettingKey, shortsShown } from '../shared/settings'
 import { fromAppWindow } from './appWindow'
 import { registerBackupHandlers } from './backup'
+import { createDesktopLog, logAppEvents, logIpcRequests, registerLogHandlers } from './log'
 import { registerNetworkHandlers } from './net'
 import { closePipWithoutAppWindows, registerPipHandlers } from './pip'
 import { registerSettingsHandlers } from './settings'
@@ -41,6 +43,12 @@ const isOnlyProcess = app.requestSingleInstanceLock()
 if (!isOnlyProcess) {
   app.quit()
 }
+
+// The verbose log writes nothing until Verbose logging is found turned on, once the settings are read.
+const logFolder = join(app.getPath('userData'), 'logs')
+const log = createDesktopLog(logFolder)
+logIpcRequests(log)
+logAppEvents(log)
 
 /** Tables of every installed module, as numbered upgrade steps. */
 const schemas: ModuleSchema[] = [settingsSchema, subscriptionsSchema, historySchema, favoritesSchema, playlistsSchema, searchHistorySchema, syncSchema]
@@ -195,8 +203,14 @@ void app.whenReady().then(() => {
   const databaseFile = join(app.getPath('userData'), 'fraitube.db')
   storage = openStorage(databaseFile, schemas)
   settings = createSettingsStore(storage, allSettingDefinitions())
-  registerSettingsHandlers(settings)
-  const youtube = registerNetworkHandlers(app.userAgentFallback)
+  log.setEnabled(settings.get(DebugSettingKey.verboseLogging) === true)
+  registerSettingsHandlers(settings, (key, value) => {
+    if (key === DebugSettingKey.verboseLogging) {
+      log.setEnabled(value === true)
+    }
+  })
+  registerLogHandlers(log, logFolder)
+  const youtube = registerNetworkHandlers(app.userAgentFallback, log)
   const feed = createFeedService(async (url) => {
     const response = await youtube.fetch(url)
     return { status: response.status, text: response.status === 200 ? await response.text() : '' }
@@ -218,6 +232,7 @@ void app.whenReady().then(() => {
     settings,
     tables: syncedTables(schemas),
     tidyPlaylists: () => playlists.tidy(),
+    log,
     stagingFolder: join(app.getPath('userData'), 'sync-staging'),
     webdavPassword: createWebdavPasswordStore(join(app.getPath('userData'), 'webdav-password.bin'), {
       // On Linux without a keyring Electron would only disguise the text, which is no encryption.

@@ -8,17 +8,17 @@
     <!-- An update downloaded from GitHub is handed to Android's installer, which asks the user first. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
-    <!-- Held by this app alone: it guards the play and pause wishes the playback notification sends. -->
+    <!-- Held by this app alone: it guards the play and pause wishes the playback notification sends. It carries the app's ID. -->
     <permission
-        android:name="io.github.nixsar.fraitube.permission.INTERNAL"
+        android:name="${applicationId}.permission.INTERNAL"
         android:protectionLevel="signature" />
-    <uses-permission android:name="io.github.nixsar.fraitube.permission.INTERNAL" />
+    <uses-permission android:name="${applicationId}.permission.INTERNAL" />
 
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
-        android:label="FraiTube"
+        android:label="${appName}"
         android:usesCleartextTraffic="true"
         android:theme="@style/AppTheme">
 

@@ -23,6 +23,7 @@ android {
         versionCode = projectVersionCode
         versionName = projectVersion
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["appName"] = "FraiTube"
     }
 
     // The release app comes out unsigned and is signed by scripts/android-release.sh. It carries no Git
@@ -30,6 +31,11 @@ android {
     buildTypes {
         getByName("release") {
             vcsInfo.include = false
+        }
+        // The debug app has its own ID and name, so it installs beside the release app and shares nothing with it.
+        getByName("debug") {
+            applicationIdSuffix = ".debug"
+            manifestPlaceholders["appName"] = "FraiTube Debug"
         }
     }
 

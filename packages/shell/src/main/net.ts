@@ -14,6 +14,8 @@ import {
   isTrackId,
   type ProxyResponse
 } from '../shared/bridge'
+import { logged, loggingFetch, type LogWriter } from '../shared/log'
+import { playbackOutcome } from '../shared/logTexts'
 import { fromAppWindow } from './appWindow'
 import {
   CAPTION_URL_PATTERNS,
@@ -67,10 +69,15 @@ export interface YoutubeAccess {
 }
 
 /** Registers the YouTube handlers and returns what other main process modules use of the connection. */
-export function registerNetworkHandlers(userAgent: string): YoutubeAccess {
+export function registerNetworkHandlers(userAgent: string, log: LogWriter): YoutubeAccess {
   const youtubeSession = createYoutubeSession(userAgent)
-  const youtubeFetch: typeof fetch = (input, init) => youtubeSession.fetch(input instanceof URL ? input.href : input, init)
-  const youtube = createYoutube({ userAgent, fetch: youtubeFetch, mintPoToken: createPoTokenMinter(userAgent) })
+  const youtubeFetch = loggingFetch((input, init) => youtubeSession.fetch(input instanceof URL ? input.href : input, init), log)
+  const mintPoToken = createPoTokenMinter(userAgent)
+  const youtube = createYoutube({
+    userAgent,
+    fetch: youtubeFetch,
+    mintPoToken: (request) => logged(log, 'token', 'Playback token', () => mintPoToken(request))
+  })
   youtube.startSession()
 
   ipcMain.handle(IpcChannel.fetch, async (event, request: unknown): Promise<ProxyResponse> => {
@@ -92,7 +99,8 @@ export function registerNetworkHandlers(userAgent: string): YoutubeAccess {
     }
   })
 
-  const playbacks = createPlaybackCache((videoId, onDetails) => youtube.getPlayback(videoId, onDetails))
+  const playbacks = createPlaybackCache((videoId, onDetails) =>
+    logged(log, 'playback', `Playback data for ${videoId}`, () => youtube.getPlayback(videoId, onDetails), playbackOutcome))
   ipcMain.handle(IpcChannel.playback, (event, videoId: unknown, fresh: unknown) => {
     if (!fromAppWindow(event) || !isVideoId(videoId) || (fresh !== undefined && typeof fresh !== 'boolean')) {
       throw new Error('Request refused')

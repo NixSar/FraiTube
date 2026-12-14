@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest'
 import { searchSettings, sectionId, settingsLayout } from '../../packages/shell/src/renderer/modules/settings/layout'
 import { installedSettings } from '../../packages/shell/src/shared/settings'
 
-const panels = new Set(['Search', 'Sync', 'Backup'])
+const panels = new Set(['Search', 'Sync', 'Backup', 'Debugging'])
 
 describe('settingsLayout', () => {
-  it('shows the sections in their order, with each setting in its group', () => {
+  it('shows the sections in their order, Debugging last, with each setting in its group', () => {
     const shown = settingsLayout(installedSettings, panels)
-    expect(shown.map((section) => section.title)).toEqual(['General', 'Content', 'Playback', 'Subtitles', 'SponsorBlock', 'Search', 'Sync', 'Backup'])
+    expect(shown.map((section) => section.title)).toEqual(['General', 'Content', 'Playback', 'Subtitles', 'SponsorBlock', 'Search', 'Sync', 'Backup', 'Debugging'])
+    // The Verbose logging switch is part of the section's panel, which asks before it turns on.
+    expect(shown.at(-1)).toEqual({ title: 'Debugging', id: 'settings-debugging', settings: [], hasPanel: true })
     const labels = (title: string): string[] => shown.find((section) => section.title === title)?.settings.map((setting) => setting.label) ?? []
     expect(labels('General')).toEqual(['Open the app at', 'Theme', 'Accent color', 'Check for updates when FraiTube starts'])
     expect(labels('Content')).toEqual(['Show Shorts', 'Refresh New videos'])

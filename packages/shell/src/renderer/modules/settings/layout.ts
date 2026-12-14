@@ -1,7 +1,7 @@
 import type { SettingDefinition, SettingsSection } from '@fraitube/app-api'
 
 /** The order of the Settings page sections; any other section follows them in module order. */
-export const SECTION_ORDER = ['General', 'Content', 'Playback', 'Subtitles', 'SponsorBlock', 'Search', 'Sync', 'Backup']
+export const SECTION_ORDER = ['General', 'Content', 'Playback', 'Subtitles', 'SponsorBlock', 'Search', 'Sync', 'Backup', 'Debugging']
 
 /** A section as the Settings page shows it. */
 export interface ShownSection {

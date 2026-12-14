@@ -135,10 +135,10 @@ internal class AppUpdates(
         val filter = IntentFilter(ACTION_INSTALL_STATUS)
         // Only FraiTube holds the permission, so other apps cannot send fake install answers.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            activity.registerReceiver(installStatus, filter, INTERNAL_PERMISSION, null, Context.RECEIVER_NOT_EXPORTED)
+            activity.registerReceiver(installStatus, filter, activity.internalPermission(), null, Context.RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
-            activity.registerReceiver(installStatus, filter, INTERNAL_PERMISSION, null)
+            activity.registerReceiver(installStatus, filter, activity.internalPermission(), null)
         }
     }
 

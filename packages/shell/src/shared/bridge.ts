@@ -19,6 +19,7 @@ import type { Segment } from '@fraitube/sponsorblock/types'
 import type { BackupStatus } from './backupSettings'
 import type { Favorite } from './favorites'
 import type { HistoryEntry, HistoryImportSummary, HistoryVideo } from './history'
+import type { LogInfo, LogLevel } from './log'
 import type { HandOver } from './pip'
 import type { MoveDirection, PlaylistSummary, PlaylistVideo, StoredPlaylist } from './playlists'
 import type { PastSearch } from './searchHistory'
@@ -109,7 +110,11 @@ export const IpcChannel = {
   backupStatus: 'backup:status',
   createBackup: 'backup:create',
   restoreBackup: 'backup:restore',
-  backupStatusChanged: 'backup:status-changed'
+  backupStatusChanged: 'backup:status-changed',
+  log: 'log:write',
+  logInfo: 'log:info',
+  openLogFolder: 'log:open-folder',
+  deleteLog: 'log:delete'
 } as const
 
 /** How far a feed fetch has come, while channels are still being fetched. */
@@ -315,6 +320,19 @@ export interface FraiTubeBridge {
   restoreBackup(): Promise<BackupStatus>
   /** Calls the listener whenever the backup status changes. Returns a function that stops listening. */
   onBackupStatusChanged(listener: (status: BackupStatus) => void): () => void
+  /** Writes one entry to the verbose log. Nothing happens while Verbose logging is off. */
+  log(level: LogLevel, part: string, message: string): void
+  /** Where the verbose log is and how much it holds. */
+  getLogInfo(): Promise<LogInfo>
+  /** Opens the log's folder in the system's file manager. Absent in the phone app, where the folder cannot be opened. */
+  openLogFolder?(): void
+  /**
+   * In the phone app: asks where to save a copy of the log and writes it there. Gives the saved
+   * file's name, or undefined when no place was chosen.
+   */
+  saveLog?(): Promise<string | undefined>
+  /** Deletes every file of the log. */
+  deleteLog(): Promise<void>
 }
 
 /** Longest in-app path accepted from a page. */

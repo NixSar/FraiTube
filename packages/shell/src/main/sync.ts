@@ -13,6 +13,8 @@ import {
   type SyncResult
 } from '@fraitube/sync'
 import { IpcChannel } from '../shared/bridge'
+import type { LogWriter } from '../shared/log'
+import { syncOutcome } from '../shared/logTexts'
 import { isSyncMode, MAX_SYNC_PATH_LENGTH, MAX_WEBDAV_TEXT_LENGTH, syncPlace, SyncSettingKey, type RcloneRemotes, type SyncStatus } from '../shared/syncSettings'
 import type { WebdavPasswordStore } from './webdavPassword'
 import { fromAppWindow } from './appWindow'
@@ -34,6 +36,8 @@ export interface SyncServiceOptions {
   webdavPassword: WebdavPasswordStore
   /** Removes the playlist videos a merge left without their playlist. */
   tidyPlaylists: () => void
+  /** The verbose log, which is told how each sync ended. */
+  log?: LogWriter
   now?: () => number
 }
 
@@ -155,6 +159,7 @@ export function registerSyncHandlers(options: SyncServiceOptions): SyncService {
         running = undefined
       }
       const finished = currentStatus()
+      options.log?.write(finished.lastError ? 'warn' : 'info', 'sync', syncOutcome(finished))
       sendToWindows(IpcChannel.syncStatusChanged, finished)
       return finished
     })()

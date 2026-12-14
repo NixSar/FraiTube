@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { FraiTubeModule, NavItem } from '@fraitube/app-api'
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { splitNav } from './sideNav'
 import { linkTarget } from './searchLink'
@@ -10,6 +10,7 @@ import { rememberScroll } from './scrollRestore'
 import AppIcon from './components/AppIcon.vue'
 import UpdateBanner from './components/UpdateBanner.vue'
 import { isIconName } from './components/icons'
+import { loggingOn } from './log'
 import { setSetting, settings } from './settings'
 import { SettingKey } from '../shared/settings'
 import {
@@ -18,6 +19,7 @@ import {
   searchEntries,
   searchEntryKey,
   SearchHistorySettingKey,
+  stepPick,
   type PastSearch,
   type SearchEntry
 } from '../shared/searchHistory'
@@ -126,10 +128,18 @@ onBeforeUnmount(() => {
   window.removeEventListener('mouseup', onMouseUp)
 })
 
+/**
+ * The text that was typed, which the list under the search box is made for. The box itself can show
+ * an entry picked from that list instead.
+ */
+const typed = ref('')
+const searchInput = useTemplateRef<HTMLInputElement>('searchInput')
+
 // The search box shows the query of the search page being viewed.
 watch(() => route.query['q'], (q) => {
   if (typeof q === 'string') {
     query.value = q
+    typed.value = q
   }
 }, { immediate: true })
 
@@ -153,7 +163,7 @@ const suggester = createSuggester(
 
 function askSuggestions(): void {
   if (suggestOn.value) {
-    suggester.type(query.value)
+    suggester.type(typed.value)
   }
 }
 
@@ -162,7 +172,8 @@ function dropSuggestions(): void {
   suggestions.value = []
 }
 
-watch(query, () => {
+// Suggestions are asked for typed text only, never for an entry picked from the list.
+watch(typed, () => {
   if (listOpen.value) {
     askSuggestions()
   }
@@ -183,8 +194,8 @@ const shownSearches = computed((): SearchEntry[] => {
     return []
   }
   const remember = settings[SearchHistorySettingKey.remember] !== false
-  const past = remember ? matchingSearches(pastSearches.value, query.value) : []
-  const suggested = suggestOn.value && query.value.trim() ? suggestions.value : []
+  const past = remember ? matchingSearches(pastSearches.value, typed.value) : []
+  const suggested = suggestOn.value && typed.value.trim() ? suggestions.value : []
   return searchEntries(past, suggested, remember ? pastSearches.value : [])
 })
 
@@ -197,10 +208,18 @@ watch(highlighted, (index) => {
   }
 })
 
+/** Opens the list for the text in the box, which counts as typed from here on. */
 function openList(): void {
+  typed.value = query.value
   listOpen.value = true
   picked.value = undefined
   askSuggestions()
+}
+
+/** A key changed the text in the box. */
+function onTyped(event: Event): void {
+  query.value = (event.target as HTMLInputElement).value
+  openList()
 }
 
 function closeList(): void {
@@ -247,7 +266,11 @@ function removePastSearch(past: PastSearch): void {
   window.fraitube.removeSearch(past.query).catch(() => undefined)
 }
 
-/** The arrow keys move through the entries, Enter searches the picked one and Escape closes the list. */
+/**
+ * The arrow keys move through the entries, and the picked entry's text shows in the box, where it
+ * can be added to; the list stays the one for the typed text meanwhile. Enter searches what the box
+ * shows, and Escape closes the list and brings back the typed text.
+ */
 function onSearchKey(event: KeyboardEvent): void {
   const count = shownSearches.value.length
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -257,10 +280,11 @@ function onSearchKey(event: KeyboardEvent): void {
       return
     }
     if (count > 0) {
-      // Past the last entry or before the first, the typed text is back, with no entry picked.
-      const next = highlighted.value + (event.key === 'ArrowDown' ? 1 : -1)
-      const entry = shownSearches.value[next >= count ? -1 : next < -1 ? count - 1 : next]
-      picked.value = entry && searchEntryKey(entry)
+      const step = stepPick(shownSearches.value, picked.value, event.key === 'ArrowDown' ? 1 : -1, typed.value)
+      picked.value = step.picked
+      query.value = step.text
+      // The cursor stands at the end of the text, ready for more.
+      void nextTick(() => searchInput.value?.setSelectionRange(step.text.length, step.text.length))
       event.preventDefault()
     }
   } else if (event.key === 'Enter') {
@@ -274,6 +298,7 @@ function onSearchKey(event: KeyboardEvent): void {
     }
   } else if (event.key === 'Escape' && count > 0) {
     event.preventDefault()
+    query.value = typed.value
     closeList()
   }
 }
@@ -351,7 +376,8 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
         @submit.prevent="search"
       >
         <input
-          v-model="query"
+          ref="searchInput"
+          :value="query"
           type="search"
           placeholder="Search"
           aria-label="Search YouTube"
@@ -363,7 +389,7 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
           :aria-activedescendant="highlighted >= 0 ? `past-search-${highlighted}` : undefined"
           @focus="openList"
           @click="listOpen || openList()"
-          @input="openList"
+          @input="onTyped"
           @blur="closeList"
           @keydown="onSearchKey"
         >
@@ -475,6 +501,13 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
                 :name="item.icon"
               />
               <span class="nav-label">{{ item.label }}</span>
+              <span
+                v-if="item.route === 'settings' && loggingOn()"
+                class="nav-mark"
+                role="img"
+                title="Verbose logging is on"
+                aria-label="Verbose logging is on"
+              />
             </a>
           </RouterLink>
         </div>
@@ -700,6 +733,7 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
 }
 
 .nav-link {
+  position: relative;
   display: flex;
   gap: 10px;
   align-items: center;
@@ -708,6 +742,17 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
   border-radius: 6px;
   color: var(--color-text);
   text-decoration: none;
+}
+
+/* The mark on the Settings link while Verbose logging is on. */
+.nav-mark {
+  position: absolute;
+  inset-block-start: 5px;
+  inset-inline-end: 5px;
+  inline-size: 8px;
+  block-size: 8px;
+  border-radius: 50%;
+  background: #d9a13d;
 }
 
 .nav-label {

@@ -310,6 +310,18 @@ const bridge: FraiTubeBridge = {
     return () => {
       ipcRenderer.removeListener(IpcChannel.backupStatusChanged, handler)
     }
+  },
+  log(level, part, message) {
+    ipcRenderer.send(IpcChannel.log, level, part, message)
+  },
+  getLogInfo() {
+    return ipcRenderer.invoke(IpcChannel.logInfo)
+  },
+  openLogFolder() {
+    ipcRenderer.send(IpcChannel.openLogFolder)
+  },
+  deleteLog() {
+    return ipcRenderer.invoke(IpcChannel.deleteLog)
   }
 }
 

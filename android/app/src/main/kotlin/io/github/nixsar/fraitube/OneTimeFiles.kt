@@ -54,6 +54,13 @@ internal class OneTimeFiles(private val folder: File) {
         file.appendBytes(Base64.decode(base64, Base64.DEFAULT))
     }
 
+    /** Registers a file the Android side made itself as if the page had sent it, and returns its ID. */
+    fun offerUpload(file: File): String {
+        val id = UUID.randomUUID().toString()
+        uploads[id] = file
+        return id
+    }
+
     /** The file the page sent, or null for an unknown ID. The caller deletes or moves it. */
     fun takeUpload(id: String): File? = uploads.remove(id)
 }

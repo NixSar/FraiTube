@@ -28,8 +28,8 @@ import java.io.IOException
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** A permission only this app holds, asked of whoever sends it a play or pause wish or an install answer. */
-internal const val INTERNAL_PERMISSION = "io.github.nixsar.fraitube.permission.INTERNAL"
+/** A permission only this app holds, asked of whoever sends it a play or pause wish or an install answer. Its name carries the app's ID, as in the manifest. */
+internal fun android.content.Context.internalPermission(): String = "$packageName.permission.INTERNAL"
 
 /**
  * The app's only screen: a web view that shows the pages packed inside the app. The pages reach
@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private lateinit var playerWindow: PlayerWindow
     private lateinit var syncPort: SyncPort
     private lateinit var updates: AppUpdates
+    private lateinit var appLog: AppLog
 
     @Volatile
     private var pendingLink: String? = null
@@ -76,6 +77,8 @@ class MainActivity : Activity() {
         // SponsorBlock's server is only ever asked to list segments.
         sponsorRequests = NativeRequests(userAgent, ::isSegmentsAddress, methods = setOf("GET"))
         feedFile = FeedFile(this)
+        appLog = AppLog(this)
+        AppLog.note("info", if (savedInstanceState == null) "The screen was made" else "The screen was made anew, with its page restored")
         // Files left in the cache by an import, backup or upload that never finished are removed.
         if (savedInstanceState == null) {
             cacheDir.listFiles()?.forEach { if (it.isFile) it.delete() }
@@ -134,6 +137,7 @@ class MainActivity : Activity() {
             // Android ended the process that draws the page, for lack of memory or after a crash in it.
             // The screen is built anew; left alone, Android would close the whole app.
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                AppLog.note("error", if (detail.didCrash()) "The page's process crashed" else "Android ended the page's process")
                 rebuildAfterPageLoss()
                 return true
             }
@@ -171,10 +175,10 @@ class MainActivity : Activity() {
         val filter = IntentFilter(PlaybackService.ACTION_SET_PLAYING)
         filter.addAction(PlaybackService.ACTION_STEP)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            registerReceiver(playbackReceiver, filter, INTERNAL_PERMISSION, null, RECEIVER_NOT_EXPORTED)
+            registerReceiver(playbackReceiver, filter, internalPermission(), null, RECEIVER_NOT_EXPORTED)
         } else {
             @Suppress("UnspecifiedRegisterReceiverFlag")
-            registerReceiver(playbackReceiver, filter, INTERNAL_PERMISSION, null)
+            registerReceiver(playbackReceiver, filter, internalPermission(), null)
         }
 
         if (savedInstanceState == null) {
@@ -223,7 +227,13 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        AppLog.note("info", "The app came to the front")
         playerWindow.onResume()
+    }
+
+    override fun onPause() {
+        AppLog.note("info", "The app left the front")
+        super.onPause()
     }
 
     /** Builds the screen anew after Android ended the process that draws the page. */
@@ -240,6 +250,7 @@ class MainActivity : Activity() {
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        AppLog.note("info", if (isInPictureInPictureMode) "The app shrank into a floating video" else "The app left the floating video")
         playerWindow.onPictureInPictureChanged(isInPictureInPictureMode)
     }
 
@@ -449,6 +460,45 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun notifyUpdate(version: String) {
             runOnUiThread { updates.notify(version) }
+        }
+
+        @JavascriptInterface
+        fun logSize(name: String): Int = appLog.size(name)
+
+        @JavascriptInterface
+        fun logAppend(name: String, text: String) = appLog.append(name, text)
+
+        @JavascriptInterface
+        fun logRename(from: String, to: String) = appLog.rename(from, to)
+
+        @JavascriptInterface
+        fun logRemove(name: String) = appLog.remove(name)
+
+        /** The page says whether Verbose logging is on. */
+        @JavascriptInterface
+        fun logSetEnabled(on: Boolean) = AppLog.setEnabled(on)
+
+        /** What the Android side noted since the last call, as a JSON list. */
+        @JavascriptInterface
+        fun logTakeEvents(): String = AppLog.takeNotes()
+
+        /** The Android version and the phone's model, for the log's first lines. */
+        @JavascriptInterface
+        fun systemInfo(): String = "Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT}), ${Build.MANUFACTURER} ${Build.MODEL}"
+
+        /** Asks where to save a copy of the whole verbose log. The answer is the saved file's name, or an empty text. */
+        @JavascriptInterface
+        fun saveLog(callId: String, name: String) {
+            val copy = files.newFile("log")
+            try {
+                appLog.copyTo(copy)
+            } catch (error: IOException) {
+                copy.delete()
+                runOnUiThread { deliver(callId, false, "The log could not be read") }
+                return
+            }
+            val uploadId = files.offerUpload(copy)
+            runOnUiThread { fileChooser.save(callId, uploadId, name, "text/plain") }
         }
 
         /** Loads the app's page anew, for example over a restored database. */

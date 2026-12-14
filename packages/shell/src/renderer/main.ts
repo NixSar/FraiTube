@@ -1,5 +1,6 @@
 import { createApp } from 'vue'
 import App from './App.vue'
+import { installLogging } from './log'
 import { installedModules } from './modules'
 import { buildRegistry, registryKey } from './registry'
 import { createAppRouter } from './router'
@@ -13,7 +14,7 @@ const registry = buildRegistry(installedModules)
 await loadSettings()
 applyTheme()
 
-createApp(App, { nav: registry.nav, frames: registry.frames, navPanels: registry.navPanels })
-  .provide(registryKey, registry)
-  .use(createAppRouter(registry, () => startPageRoute(settings[SettingKey.startPage])))
-  .mount('#app')
+const router = createAppRouter(registry, () => startPageRoute(settings[SettingKey.startPage]))
+const app = createApp(App, { nav: registry.nav, frames: registry.frames, navPanels: registry.navPanels })
+installLogging(app, router)
+app.provide(registryKey, registry).use(router).mount('#app')

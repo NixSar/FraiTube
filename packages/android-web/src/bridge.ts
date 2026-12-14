@@ -30,7 +30,10 @@ import {
   type FeedProgress,
   type FraiTubeBridge
 } from '../../shell/src/shared/bridge'
+import { DebugSettingKey } from '../../shell/src/shared/debugSettings'
 import { isHistorySeconds, isHistoryVideo } from '../../shell/src/shared/history'
+import { isLogEntry, LOG_FILE, logCalls, logged, loggingFetch } from '../../shell/src/shared/log'
+import { playbackOutcome, syncOutcome } from '../../shell/src/shared/logTexts'
 import { isSearchQuery, SearchHistorySettingKey, searchesKept } from '../../shell/src/shared/searchHistory'
 import { allSettingDefinitions, feedMaxAgeMs, SettingKey, shortsShown } from '../../shell/src/shared/settings'
 import { categoryModes, SponsorBlockSettingKey } from '../../shell/src/shared/sponsorBlockSettings'
@@ -42,6 +45,7 @@ import { PlayerSettingKey } from '../../shell/src/shared/playerSettings'
 import { noteVideoTitle } from './android'
 import { createBackupService } from './backup'
 import { awaitNative, awaitPicker, pickerOpen, runHidden } from './hiddenCalls'
+import { createPhoneLog } from './log'
 import { createNativeFetch } from './native'
 import { createSyncService } from './sync'
 import { createUpdateService, phoneSettingKey } from './updates'
@@ -92,27 +96,32 @@ export function createBridge(): FraiTubeBridge {
   const userAgent = native.userAgent()
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
+  // The verbose log writes nothing until Verbose logging is found turned on, once the settings are read.
+  const log = createPhoneLog(native)
+
   // YouTube requests carry the same headers as on the desktop.
-  const youtubeFetch = createNativeFetch(native, '/_net/', (url, headers) => {
+  const youtubeFetch = loggingFetch(createNativeFetch(native, '/_net/', (url, headers) => {
     if (isPageUrl(url)) {
       return pageRequestHeaders(headers, timeZone)
     }
     return isCaptionUrl(url) ? captionRequestHeaders(headers) : headers
-  })
+  }), log)
 
   const youtube = createYoutube({
     userAgent,
     fetch: youtubeFetch,
-    mintPoToken: (request) => runHidden('token', JSON.stringify(request))
+    mintPoToken: (request) => logged(log, 'token', 'Playback token', () => runHidden('token', JSON.stringify(request)))
   })
-  const playbacks = createPlaybackCache((videoId, onDetails) => youtube.getPlayback(videoId, onDetails))
+  const playbacks = createPlaybackCache((videoId, onDetails) =>
+    logged(log, 'playback', `Playback data for ${videoId}`, () => youtube.getPlayback(videoId, onDetails), playbackOutcome))
   youtube.startSession()
 
   // SponsorBlock's server is reached through a route of its own, which only lists segments.
-  const sponsorFetch = createNativeFetch({ request: (details, body) => native.sponsorRequest(details, body) }, '/_sb/')
+  const sponsorFetch = loggingFetch(createNativeFetch({ request: (details, body) => native.sponsorRequest(details, body) }, '/_sb/'), log, 'sponsorblock')
 
   const storage = openStorage('fraitube.db', schemas)
   const settings = createSettingsStore(storage, allSettingDefinitions())
+  log.setEnabled(settings.get(DebugSettingKey.verboseLogging) === true)
   const subscriptions = createSubscriptionsStore(storage)
   const history = createHistoryStore(storage)
   const favorites = createFavoritesStore(storage)
@@ -186,7 +195,7 @@ export function createBridge(): FraiTubeBridge {
     version: native.version(),
     settings,
     // GitHub is reached through a route of its own, which reaches only FraiTube's releases.
-    fetch: createNativeFetch({ request: (details, body) => native.updateRequest(details, body) }, '/_up/'),
+    fetch: loggingFetch(createNativeFetch({ request: (details, body) => native.updateRequest(details, body) }, '/_up/'), log, 'updates'),
     confirm: async (title, message, yesLabel) => await awaitNative((callId) => native.confirm(callId, title, message, yesLabel)) === 'yes',
     async saveFile(file, onProgress) {
       onUpdateProgress = onProgress
@@ -215,7 +224,12 @@ export function createBridge(): FraiTubeBridge {
     settings,
     tables: syncedTables(schemas),
     pickerOpen,
-    announceStatus: syncStatusChanged.announce,
+    announceStatus(status) {
+      if (!status.running) {
+        log.write(status.lastError ? 'warn' : 'info', 'sync', syncOutcome(status))
+      }
+      syncStatusChanged.announce(status)
+    },
     announceChanges(changedKeys) {
       for (const key of changedKeys['settings'] ?? []) {
         // The setting about a second window stays off on a phone, whatever value syncs in, and the
@@ -251,7 +265,7 @@ export function createBridge(): FraiTubeBridge {
   })
   sync.start()
 
-  return {
+  const bridge: FraiTubeBridge = {
     phone: true,
     openWindow(path) {
       // The phone has one window, so the path opens in it.
@@ -297,7 +311,11 @@ export function createBridge(): FraiTubeBridge {
       if (key === PlayerSettingKey.pipOnLeave) {
         return
       }
-      settingChanged.announce(key, settings.set(phoneSettingKey(key), value))
+      const saved = settings.set(phoneSettingKey(key), value)
+      settingChanged.announce(key, saved)
+      if (key === DebugSettingKey.verboseLogging) {
+        log.setEnabled(saved === true)
+      }
     },
     onSettingChanged: settingChanged.listen,
     search: async (request) => isSearchRequest(request)
@@ -535,6 +553,28 @@ export function createBridge(): FraiTubeBridge {
     getBackupStatus: async () => backup.status(),
     createBackup: () => backup.create(),
     restoreBackup: () => backup.restore(),
-    onBackupStatusChanged: backupStatusChanged.listen
+    onBackupStatusChanged: backupStatusChanged.listen,
+    log(level, part, message) {
+      if (isLogEntry(level, part, message)) {
+        log.write(level, part, message)
+      }
+    },
+    getLogInfo: async () => ({ folder: '', file: LOG_FILE, bytes: log.bytes() }),
+    async saveLog() {
+      log.flush()
+      const saved = await awaitPicker((callId) => native.saveLog(callId, log.copyName(new Date())))
+      return saved || undefined
+    },
+    async deleteLog() {
+      log.remove()
+    }
   }
+
+  // Every call a page makes is written to the verbose log while it is on; the calls that would only
+  // repeat what is written elsewhere, or carry a secret, are left out or written without their values.
+  return logCalls(bridge, log, 'call', {
+    silent: ['fetch', 'log', 'getLogInfo', 'deleteLog', 'getSettings', 'saveHistoryPosition'],
+    firstOnly: ['setSetting'],
+    secret: ['setWebdavPassword']
+  })
 }

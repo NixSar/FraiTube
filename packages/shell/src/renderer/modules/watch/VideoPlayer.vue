@@ -39,6 +39,7 @@ import type { VideoPlayback } from '@fraitube/youtube/types'
 import { HistorySettingKey, positionToSave, resumeSeconds } from '../../../shared/history'
 import { PlayerSettingKey, readDefaultQuality, startingQuality, SUBTITLE_DEFAULTS } from '../../../shared/playerSettings'
 import { categoryModes, SponsorBlockSettingKey } from '../../../shared/sponsorBlockSettings'
+import { log, logFailure } from '../../log'
 import { bridgeFetch } from '../../net'
 import { bufferedForHandOver, HAND_OVER_WAIT_MS } from './handOver'
 import { historyVideoOf, markTroubled, type VideoSteps } from './nowPlaying'
@@ -441,12 +442,14 @@ function buildSource(videoFormat: SabrFormat | undefined): PlayerSource | undefi
       mintPoToken: () => window.fraitube.refreshPoToken(videoId),
       reloadStreaming: (reloadToken) => window.fraitube.reloadStreaming(videoId, reloadToken),
       onError: (cause) => {
+        logFailure('player', `The stream of ${videoId} stopped at ${playheadText()}${isLimitError(cause) ? ', limited by YouTube' : ''}`, cause)
         if (isLimitError(cause)) {
           limited.value = true
         }
         void recover()
       },
       onRejected: () => {
+        log('warn', 'player', `The video server rejected the playback token of ${videoId}`)
         limited.value = true
       }
     })
@@ -459,6 +462,7 @@ function startVideo(startSeconds: number): void {
   const videoFormat = wantedVideoFormat()
   const source = buildSource(videoFormat)
   if (!element || !videoFormat || !source) {
+    log('error', 'player', `No playable formats were found for ${props.playback.videoId}, of ${formats.length} formats`)
     error.value = 'No playable formats were found.'
     return
   }
@@ -466,7 +470,14 @@ function startVideo(startSeconds: number): void {
   error.value = ''
   startingAt.value = startSeconds
   playingHeight.value = qualityHeight(videoFormat)
-  player = attachPlayer(element, source, { startSeconds, onError: () => void recover() })
+  log('info', 'player', `Starting ${props.playback.videoId} at ${Math.floor(startSeconds)} s in ${playingHeight.value}p${props.playback.isLive ? ', live' : ''}`)
+  player = attachPlayer(element, source, {
+    startSeconds,
+    onError: (cause) => {
+      logFailure('player', `The player of ${props.playback.videoId} stopped at ${playheadText()}`, cause)
+      void recover()
+    }
+  })
   if (props.waitForHandOver) {
     holdForHandOver(startSeconds)
   } else {
@@ -497,12 +508,16 @@ async function applyQuality(): Promise<void> {
   switchingTo.value = qualities.value.find((quality) => quality.height === height)?.label ?? `${height}p`
   reloading.value = true
   resumeAfterReload = wasPlaying
+  const switchStarted = Date.now()
+  log('info', 'player', `Switching ${props.playback.videoId} to ${height}p at ${playheadText()}`)
   try {
     await player.switchSource(source, position)
+    log('debug', 'player', `Switched to ${height}p in ${Date.now() - switchStarted} ms`)
     if (id === loadId && wasPlaying) {
       void element.play().catch(() => undefined)
     }
-  } catch {
+  } catch (cause) {
+    logFailure('player', `Switching to ${height}p failed after ${Date.now() - switchStarted} ms`, cause)
     if (id === loadId) {
       void recover(wasPlaying)
     }
@@ -519,6 +534,22 @@ async function applyQuality(): Promise<void> {
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** Where the video is, for the verbose log. */
+function playheadText(): string {
+  return `${(videoElement.value?.currentTime ?? 0).toFixed(1)} s`
+}
+
+/** How much is buffered ahead of the playhead, for the verbose log. */
+function bufferedAheadText(): string {
+  return `${Math.max(0, bufferedEnd.value - (videoElement.value?.currentTime ?? 0)).toFixed(1)} s`
+}
+
+/** The video waits for data. */
+function onWaiting(): void {
+  buffering.value = true
+  log('debug', 'player', `Waiting for data at ${playheadText()}, ${bufferedAheadText()} buffered ahead`)
 }
 
 /** Fetches fresh playback data and carries the player on with it, keeping what is buffered. */
@@ -564,16 +595,22 @@ async function recover(resume?: boolean): Promise<void> {
   if (Date.now() - lastTroubleAt > RECONNECT_CALM_MS) {
     reconnectAttempt = 0
   }
+  const videoId = props.playback.videoId
+  log('info', 'player', `Reconnecting ${videoId} at ${playheadText()}, ${bufferedAheadText()} buffered ahead`)
   try {
     for (;;) {
-      await delay(reconnectWaitMs(reconnectAttempt++))
+      const wait = reconnectWaitMs(reconnectAttempt++)
+      await delay(wait)
       lastTroubleAt = Date.now()
       if (id !== loadId || !player) return
+      const tryStarted = Date.now()
       try {
         await reconnect(id)
+        log('info', 'player', `Reconnect try ${reconnectAttempt} of ${videoId} worked in ${Date.now() - tryStarted} ms, after a wait of ${wait} ms`)
         break
-      } catch {
+      } catch (cause) {
         // Tried again after the next wait.
+        logFailure('player', `Reconnect try ${reconnectAttempt} of ${videoId} failed after ${Date.now() - tryStarted} ms, next wait ${reconnectWaitMs(reconnectAttempt)} ms`, cause)
       }
     }
     if (id !== loadId) return
@@ -717,6 +754,7 @@ async function load(): Promise<void> {
     input = undefined
     qualities.value = []
     error.value = result.reason ?? `This video cannot be played (${result.status}).`
+    log('warn', 'player', `${result.videoId} cannot be played: ${error.value}`)
     return
   }
 
@@ -1247,7 +1285,7 @@ onBeforeUnmount(() => {
       @play="paused = false; showControls()"
       @pause="onPause"
       @ended="onEnded"
-      @waiting="buffering = true"
+      @waiting="onWaiting"
       @playing="onPlaying"
       @canplay="buffering = false"
       @loadeddata="startingAt = undefined"
