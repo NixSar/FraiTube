@@ -1,8 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.2.3 - 2026-12-14
 
 - A video YouTube answers with "Sign in to confirm you're not a bot" is loaded up to three more times, each with a fresh page and token.
+- Verbose logging under Debugging in Settings. While it is on, a banner shows on every page, and Settings links to the log folder.
+- A search suggestion you pick shows in the search box.
+- Android: a video with no picture yet shows a black frame, not Android's grey play circle.
 
 ## 1.2.2 - 2026-12-11
 
