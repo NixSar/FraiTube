@@ -6,6 +6,7 @@ import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Build
 import android.os.Handler
@@ -57,8 +58,13 @@ internal class PlayerWindow(
     val coversScreen: Boolean
         get() = fullscreenView != null || activity.isInPictureInPictureMode
 
-    /** Handles the page's wish to show one of its parts fullscreen. */
+    /** An empty picture: a video with no frame yet shows the player's own background through it. */
+    private val blankPoster = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
+
+    /** Handles the page's wish to show one of its parts fullscreen, and keeps Android's own placeholder off a video that has no picture yet. */
     val chromeClient = object : WebChromeClient() {
+        override fun getDefaultVideoPoster(): Bitmap = blankPoster
+
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
             if (fullscreenView != null) {
                 callback.onCustomViewHidden()
