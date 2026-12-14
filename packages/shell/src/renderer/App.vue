@@ -8,6 +8,7 @@ import { newWindowPath, newWindowTitle } from './newWindow'
 import { canSearch, historySteps, keyStep, mouseStep, type Step } from './backForward'
 import { rememberScroll } from './scrollRestore'
 import AppIcon from './components/AppIcon.vue'
+import LoggingBanner from './components/LoggingBanner.vue'
 import UpdateBanner from './components/UpdateBanner.vue'
 import { isIconName } from './components/icons'
 import { loggingOn } from './log'
@@ -333,7 +334,10 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
     class="layout"
     :class="{ 'nav-collapsed': navCollapsed }"
   >
-    <UpdateBanner class="banner" />
+    <div class="banner">
+      <UpdateBanner />
+      <LoggingBanner />
+    </div>
     <header class="top-bar">
       <div class="top-start">
         <button

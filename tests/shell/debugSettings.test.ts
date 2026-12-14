@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { checkSettingDefinitions } from '../../packages/app-api/src/settings'
+import { sectionId } from '../../packages/shell/src/renderer/modules/settings/layout'
 import {
+  DEBUG_SECTION_ID,
   debugSettings,
   DebugSettingKey,
+  loggingBanner,
   loggingAfterWarning,
   loggingSwitchStep,
   LOGGING_WARNING,
@@ -38,6 +41,34 @@ describe('the Verbose logging setting', () => {
     expect(warning).toContain('never sends the log anywhere')
     expect(warning).toContain('until you turn it off here')
     expect(warning).toContain('20 MB')
+  })
+})
+
+describe('loggingBanner', () => {
+  const desktop = { folder: 'C:\\data\\logs', canOpenFolder: true, canSave: false }
+  const phone = { folder: '', canOpenFolder: false, canSave: true }
+
+  it('shows only while logging is on', () => {
+    expect(loggingBanner(false, desktop)).toBeUndefined()
+    expect(loggingBanner(false, phone)).toBeUndefined()
+    expect(loggingBanner(true, desktop)).toBeDefined()
+    expect(loggingBanner(true, phone)).toBeDefined()
+  })
+
+  it('links the log folder on the desktop', () => {
+    expect(loggingBanner(true, desktop)).toEqual({ folder: 'C:\\data\\logs', save: false })
+  })
+
+  it('offers a saved copy on the phone, where no folder can be opened', () => {
+    expect(loggingBanner(true, phone)).toEqual({ save: true })
+  })
+
+  it('links no folder before its place is known', () => {
+    expect(loggingBanner(true, { ...desktop, folder: '' })).toEqual({ save: false })
+  })
+
+  it('leads to the Debugging section of the Settings page', () => {
+    expect(sectionId(debugSettings.title)).toBe(DEBUG_SECTION_ID)
   })
 })
 

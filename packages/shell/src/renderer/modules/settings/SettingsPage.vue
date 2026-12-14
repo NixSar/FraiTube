@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, inject, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import type { SettingDefinition, SettingValue } from '@fraitube/app-api'
 import { registryKey } from '../../registry'
 import { setSetting, settings } from '../../settings'
 import { searchSettings, settingsLayout } from './layout'
 
 const registry = inject(registryKey)
+const route = useRoute()
 const error = ref('')
 const search = ref('')
 /** The ID of the section being looked at, marked in the section list. */
@@ -127,7 +129,35 @@ watch(sections, async (shown) => {
 onMounted(() => {
   current.value = sections.value[0]?.id ?? ''
   watchSections()
+  // A link may name the section to show, as the verbose logging banner does.
+  const wanted = route.query.section
+  if (typeof wanted === 'string' && sections.value.some((section) => section.id === wanted)) {
+    openAt(wanted)
+  }
 })
+
+/**
+ * Opens the page at a section, without the gliding of a jump. The sections' own parts load after
+ * the page and move what is below them, so the section is put back in place while the page grows.
+ */
+function openAt(id: string): void {
+  const section = document.getElementById(id)
+  const element = page.value
+  if (!section || !element) {
+    return
+  }
+  endJump()
+  current.value = id
+  jumping = true
+  const place = (): void => section.scrollIntoView({ block: 'start' })
+  const grown = new ResizeObserver(place)
+  grown.observe(element)
+  place()
+  jumpTimer = setTimeout(() => {
+    grown.disconnect()
+    endJump()
+  }, JUMP_LIMIT_MS)
+}
 
 onBeforeUnmount(() => {
   observer?.disconnect()

@@ -38,6 +38,31 @@ export function loggingAfterWarning(confirmed: boolean): boolean {
   return confirmed
 }
 
+/** The ID of the Debugging section on the Settings page, which the banner's Settings link leads to. */
+export const DEBUG_SECTION_ID = 'settings-debugging'
+
+/** What the banner offers besides its text and its Settings link. */
+export interface LoggingBannerLinks {
+  /** The log folder, where the app can open it for the user. */
+  folder?: string
+  /** Whether a copy of the log can be saved, where the folder cannot be opened. */
+  save: boolean
+}
+
+/**
+ * The banner above the top bar: shown on every page while logging is on, and only then. The desktop
+ * app links the log folder; the phone, whose log no other app can open, offers saving a copy.
+ */
+export function loggingBanner(on: boolean, app: { folder: string, canOpenFolder: boolean, canSave: boolean }): LoggingBannerLinks | undefined {
+  if (!on) {
+    return undefined
+  }
+  return {
+    ...(app.canOpenFolder && app.folder !== '' && { folder: app.folder }),
+    save: app.canSave
+  }
+}
+
 /** A size in bytes as short text, for example "1.4 MB". */
 export function sizeText(bytes: number): string {
   if (bytes < 1024) {

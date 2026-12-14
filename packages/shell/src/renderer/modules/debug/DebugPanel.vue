@@ -101,32 +101,40 @@ refresh()
       Verbose logging is on. Turn it off here when you are done.
     </p>
     <dl
-      v-if="info && (on || info.bytes > 0)"
+      v-if="info && (canOpenFolder || on || info.bytes > 0)"
       class="status"
     >
-      <dt>Log file</dt>
-      <dd class="path">
-        <template v-if="info.folder">
-          {{ info.file }} in {{ info.folder }}
-        </template>
-        <template v-else>
-          {{ info.file }}, in FraiTube's own storage on this phone, which other apps cannot open. Save a copy to read or share it.
-        </template>
-      </dd>
-      <dt>Size</dt>
-      <dd>{{ sizeText(info.bytes) }}</dd>
+      <template v-if="canOpenFolder && info.folder">
+        <dt>Log folder</dt>
+        <dd class="path">
+          <button
+            type="button"
+            class="folder-link"
+            title="Open the log folder"
+            @click="openFolder"
+          >
+            {{ info.folder }}
+          </button>
+        </dd>
+      </template>
+      <template v-if="on || info.bytes > 0">
+        <dt>Log file</dt>
+        <dd class="path">
+          <template v-if="info.folder">
+            {{ info.file }}
+          </template>
+          <template v-else>
+            {{ info.file }}, in FraiTube's own storage on this phone, which other apps cannot open. Save a copy to read or share it.
+          </template>
+        </dd>
+        <dt>Size</dt>
+        <dd>{{ sizeText(info.bytes) }}</dd>
+      </template>
     </dl>
     <div
       v-if="info && (on || info.bytes > 0)"
       class="buttons"
     >
-      <button
-        v-if="canOpenFolder"
-        type="button"
-        @click="openFolder"
-      >
-        Open log folder
-      </button>
       <button
         v-if="canSave"
         type="button"
@@ -223,6 +231,17 @@ button {
   font: inherit;
   cursor: pointer;
   white-space: nowrap;
+}
+
+button.folder-link {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-accent);
+  text-align: start;
+  text-decoration: underline;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 button:disabled {
