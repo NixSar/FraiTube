@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.4 - 2026-12-17
 
 - A video that gets stuck while buffering recovers by itself. After 20 seconds without success it stops and shows a "Try again" button, which carries on from the same second.
 - Android: going to another page keeps the video playing in a small player at the bottom of the screen.
