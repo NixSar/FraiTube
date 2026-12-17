@@ -17,8 +17,10 @@ export interface VolumeControl {
 const controls = new WeakMap<HTMLMediaElement, VolumeControl>()
 
 /**
- * Routes the element's sound through a gain stage, so volume can go above 100%.
- * A media element can feed only one audio graph, so each element gets one control for its lifetime.
+ * Sets the element's loudness. Up to 100% the element plays its sound itself. The first volume above
+ * 100% routes the sound through a gain stage, where it stays for the element's lifetime, since a media
+ * element cannot leave an audio graph. The stage asks for a large buffer: a video needs no quick
+ * answer to its sound, and a small buffer can crackle on a busy phone.
  */
 export function getVolumeControl(media: HTMLMediaElement): VolumeControl {
   const existing = controls.get(media)
@@ -26,21 +28,36 @@ export function getVolumeControl(media: HTMLMediaElement): VolumeControl {
     return existing
   }
 
-  const context = new AudioContext()
-  const gain = context.createGain()
-  context.createMediaElementSource(media).connect(gain).connect(context.destination)
-  media.volume = 1
-
   let volume = 100
   let muted = false
-  const apply = (): void => {
-    gain.gain.value = muted ? 0 : volumeToGain(volume)
+  let gain: GainNode | undefined
+
+  function addGainStage(): GainNode {
+    const context = new AudioContext({ latencyHint: 'playback' })
+    const stage = context.createGain()
+    context.createMediaElementSource(media).connect(stage).connect(context.destination)
+    media.volume = 1
+    // The audio context may start suspended until playback begins.
+    media.addEventListener('play', () => {
+      void context.resume()
+    })
+    if (!media.paused) {
+      void context.resume()
+    }
+    return stage
   }
 
-  // The audio context may start suspended until playback begins.
-  media.addEventListener('play', () => {
-    void context.resume()
-  })
+  const apply = (): void => {
+    const factor = muted ? 0 : volumeToGain(volume)
+    if (factor > 1) {
+      gain ??= addGainStage()
+    }
+    if (gain) {
+      gain.gain.value = factor
+    } else {
+      media.volume = factor
+    }
+  }
 
   const control: VolumeControl = {
     setVolume(percent) {

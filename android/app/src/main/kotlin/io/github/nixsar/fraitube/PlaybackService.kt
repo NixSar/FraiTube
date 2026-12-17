@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.drawable.Icon
+import android.media.session.MediaSession
 import android.os.Build
 import android.os.IBinder
 
@@ -32,7 +33,9 @@ class PlaybackService : Service() {
         val playing = intent?.getBooleanExtra(EXTRA_PLAYING, false) ?: false
         val previous = intent?.getBooleanExtra(EXTRA_HAS_PREVIOUS, false) ?: false
         val next = intent?.getBooleanExtra(EXTRA_HAS_NEXT, false) ?: false
-        val notification = notification(title, playing, previous, next)
+        @Suppress("DEPRECATION")
+        val session = intent?.getParcelableExtra<MediaSession.Token>(EXTRA_SESSION)
+        val notification = notification(title, playing, previous, next, session)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
         } else {
@@ -51,7 +54,7 @@ class PlaybackService : Service() {
         return Notification.Action.Builder(Icon.createWithResource(this, icon), label, send).build()
     }
 
-    private fun notification(title: String, playing: Boolean, previous: Boolean, next: Boolean): Notification {
+    private fun notification(title: String, playing: Boolean, previous: Boolean, next: Boolean, session: MediaSession.Token?): Notification {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Playback", NotificationManager.IMPORTANCE_LOW))
 
@@ -86,7 +89,7 @@ class PlaybackService : Service() {
             .setVisibility(Notification.VISIBILITY_PUBLIC)
         actions.forEach { builder.addAction(it) }
         return builder
-            .setStyle(Notification.MediaStyle().setShowActionsInCompactView(*actions.indices.toList().toIntArray()))
+            .setStyle(Notification.MediaStyle().setMediaSession(session).setShowActionsInCompactView(*actions.indices.toList().toIntArray()))
             .build()
     }
 
@@ -102,19 +105,21 @@ class PlaybackService : Service() {
         private const val EXTRA_TITLE = "title"
         private const val EXTRA_HAS_PREVIOUS = "hasPrevious"
         private const val EXTRA_HAS_NEXT = "hasNext"
+        private const val EXTRA_SESSION = "session"
         private const val CHANNEL_ID = "playback"
         private const val NOTIFICATION_ID = 1
 
         /**
-         * Shows the notification for a video, with Previous and Next when they lead to a video, starting
-         * the service when it is not running. Call while the app is in front.
+         * Shows the notification for a video and its media session, with Previous and Next when they lead
+         * to a video, starting the service when it is not running. Call while the app is in front.
          */
-        fun show(context: Context, title: String, playing: Boolean, previous: Boolean, next: Boolean) {
+        fun show(context: Context, title: String, playing: Boolean, previous: Boolean, next: Boolean, session: MediaSession.Token) {
             val intent = Intent(context, PlaybackService::class.java)
                 .putExtra(EXTRA_TITLE, title)
                 .putExtra(EXTRA_PLAYING, playing)
                 .putExtra(EXTRA_HAS_PREVIOUS, previous)
                 .putExtra(EXTRA_HAS_NEXT, next)
+                .putExtra(EXTRA_SESSION, session)
             context.startForegroundService(intent)
             started = true
         }

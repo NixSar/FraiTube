@@ -61,6 +61,70 @@ export function createStallWatch(now: () => number = Date.now): StallWatch {
   }
 }
 
+/** A playing video that stands still this long jumps over a small gap in its data. */
+export const STUCK_JUMP_MS = 2000
+/** A playing video that stands still this long reconnects. */
+export const STUCK_RECONNECT_MS = 10_000
+/** A playing video that stands still this long stops. */
+export const STUCK_STOP_MS = 20_000
+/** How much longer it gets when data has come for its position, so it can start to move. */
+export const STUCK_READY_MS = 2000
+/** The widest gap, in seconds, that counts as small. */
+const GAP_SECONDS = 1
+/** With no more than this left before a gap, in seconds, a video can stand still at it. */
+const GAP_EDGE_SECONDS = 0.5
+/** The most time one look counts, so a computer that slept does not stop its video on waking. */
+const LOOK_LIMIT_MS = 2000
+
+/** Follows a video's playhead, to tell when a video that should play stands still. */
+export interface StuckWatch {
+  /**
+   * Call often with the playhead's time, whether the video should be playing, and whether it has data
+   * there. Says what to do about a video that stands still: from STUCK_JUMP_MS on jump a gap, once at
+   * STUCK_RECONNECT_MS reconnect, and at STUCK_STOP_MS, or STUCK_READY_MS later with data, stop, after
+   * which it counts anew.
+   */
+  look(time: number, wanted: boolean, hasData: boolean): 'jump' | 'reconnect' | 'stop' | undefined
+}
+
+export function createStuckWatch(now: () => number = Date.now): StuckWatch {
+  let lastTime: number | undefined
+  let lastLook = now()
+  let still = 0
+  let reconnected = false
+  return {
+    look(time, wanted, hasData) {
+      const passed = now() - lastLook
+      lastLook = now()
+      if (!wanted || time !== lastTime) {
+        lastTime = time
+        still = 0
+        reconnected = false
+        return undefined
+      }
+      still += Math.min(passed, LOOK_LIMIT_MS)
+      if (still >= STUCK_STOP_MS + (hasData ? STUCK_READY_MS : 0)) {
+        lastTime = undefined
+        return 'stop'
+      }
+      if (still >= STUCK_RECONNECT_MS && !reconnected) {
+        reconnected = true
+        return 'reconnect'
+      }
+      return still >= STUCK_JUMP_MS ? 'jump' : undefined
+    }
+  }
+}
+
+/** Where the data after a small gap at the playhead starts, or undefined when there is no such gap. */
+export function gapJump(buffered: readonly (readonly [start: number, end: number])[], playhead: number): number | undefined {
+  const gapStart = buffered.find(([start, end]) => start <= playhead && end >= playhead)?.[1] ?? playhead
+  if (gapStart > playhead + GAP_EDGE_SECONDS) {
+    return undefined
+  }
+  return buffered.find(([start]) => start > gapStart && start <= gapStart + GAP_SECONDS)?.[0]
+}
+
 /**
  * Where a stream must start so that the wanted position gets its data, or undefined when the stream
  * already running serves it: it starts there, or the position is buffered.

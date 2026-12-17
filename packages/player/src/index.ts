@@ -45,6 +45,8 @@ export interface PlayerHandle {
    * stream has delivered. A source of other formats, or a live one, switches at the current position.
    */
   resumeSource(source: PlayerSource): Promise<void>
+  /** Ends the running streams and any switch that waits for them, and keeps the picture and what is buffered. */
+  halt(): void
   destroy(): void
 }
 
@@ -468,6 +470,9 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
       const resumed = restart.then(() => switchTo(next, video.currentTime, true))
       restart = resumed.catch(() => undefined)
       return resumed
+    },
+    halt() {
+      void stop()
     },
     destroy() {
       destroyed = true

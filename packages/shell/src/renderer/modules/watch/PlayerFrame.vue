@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, useTemplateRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import AppIcon from '../../components/AppIcon.vue'
 import VideoPlayer from './VideoPlayer.vue'
 import {
   canGoBackFromPip,
@@ -9,6 +10,7 @@ import {
   handingOff,
   handOffToPip,
   handOverNow,
+  inSmallPlayer,
   pageSlot,
   placeAfterLeaving,
   playback,
@@ -20,7 +22,7 @@ import {
 } from './nowPlaying'
 import { subtitlesFrom } from '../../../shared/pip'
 import { playlistIdFrom } from '../../../shared/playlists'
-import { queue, queueQuery, queueReady, queueSteps } from '../playlists/queue'
+import { closeQueue, queue, queueQuery, queueReady, queueSteps } from '../playlists/queue'
 import { PlayerSettingKey, videoAfterEnd } from '../../../shared/playerSettings'
 import { settings } from '../../settings'
 
@@ -31,19 +33,55 @@ watch(player, (instance) => {
   controls.value = instance ?? undefined
 })
 
-/** Off the watch page, the player stays mounted out of sight, playing on until the PiP window takes over. */
+const onPhone = window.fraitube.phone === true
+
+/**
+ * Off the watch page, the player stays mounted: out of sight, playing on until the PiP window takes
+ * over, or on a phone in the small player over the tabs.
+ */
 const offPage = computed(() => !pageSlot.value)
+const small = computed(() => offPage.value && inSmallPlayer.value)
+
+// The small player ends once the video's own watch page shows it again.
+watch(pageSlot, (slot) => {
+  if (slot) {
+    inSmallPlayer.value = false
+  }
+})
+
+/** A tap on the small player opens the video's watch page, where it plays on. */
+function openPage(): void {
+  const videoId = playback.value?.videoId
+  if (videoId) {
+    void router.push({ name: 'watch', params: { videoId }, query: queueQuery(videoId) ?? {} })
+  }
+}
+
+/** Ends the video in the small player, and the playlist it plays through. */
+function closeSmall(): void {
+  closeVideo()
+  closeQueue()
+}
 
 // Decided before the watch page goes: with the PiP setting on, the video carries on out of sight,
 // playing or paused, while the PiP window loads it, and stops once the PiP window takes over at the
 // second it reached, paused when it was. With the setting off, or when the video cannot play or
-// has ended, the video closes.
+// has ended, the video closes. On a phone a playing video goes on in the small player instead.
 const removeGuard = router.beforeEach(async (to, from) => {
   if (from.name !== 'watch' || to.name === 'watch' || handingOff.value) {
     return
   }
   const canMove = controls.value?.canMoveToPip() === true
-  if (placeAfterLeaving(settings[PlayerSettingKey.pipOnLeave] !== false, canMove) === 'pip' && handOffToPip()) {
+  const place = placeAfterLeaving(
+    settings[PlayerSettingKey.pipOnLeave] !== false,
+    canMove,
+    onPhone ? { playing: controls.value?.isPlaying() === true } : undefined
+  )
+  if (place === 'small') {
+    inSmallPlayer.value = true
+    return
+  }
+  if (place === 'pip' && handOffToPip()) {
     return
   }
   closeVideo()
@@ -73,6 +111,10 @@ function toPip(): void {
  * to this one.
  */
 async function onEnded(): Promise<void> {
+  if (small.value) {
+    closeSmall()
+    return
+  }
   const ended = playback.value?.videoId
   if (queue.value && !offPage.value) {
     // A video of the playlist that plays is followed by the playlist's next one, whatever the
@@ -100,9 +142,8 @@ function openInQueue(videoId: string): void {
   void router.push({ name: 'watch', params: { videoId }, query: queueQuery(videoId) ?? {} })
 }
 
-/** The videos before and after the playing one in the playlist that plays, while its video shows on the watch page. */
-const listSteps = computed(() => (offPage.value ? undefined : queueSteps(playback.value?.videoId)))
-const onPhone = window.fraitube.phone === true
+/** The videos before and after the playing one in the playlist that plays, while its video shows here. */
+const listSteps = computed(() => (offPage.value && !small.value ? undefined : queueSteps(playback.value?.videoId)))
 
 /**
  * Where the Previous and Next buttons lead: through the playlist that plays, and otherwise, on a
@@ -118,6 +159,10 @@ const steps = computed(() => {
     return undefined
   }
   void router.currentRoute.value
+  if (small.value) {
+    // The page before is none of this video's here.
+    return { previous: false, ...(playback.value?.nextVideoId !== undefined && { next: playback.value.nextVideoId }) }
+  }
   return videoSteps(pageBefore(), (path) => router.resolve(path).name, playback.value?.nextVideoId)
 })
 
@@ -176,8 +221,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div
-    v-if="playback && (pageSlot || handingOff)"
-    class="holder"
+    v-if="playback && (pageSlot || handingOff || inSmallPlayer)"
+    :class="small ? 'small-player' : 'holder'"
   >
     <Teleport
       :to="pageSlot ?? 'body'"
@@ -199,6 +244,34 @@ onBeforeUnmount(() => {
         @ended="onEnded"
       />
     </Teleport>
+    <template v-if="small">
+      <button
+        type="button"
+        class="small-open"
+        :aria-label="`Open ${playback.title}`"
+        @click="openPage"
+      >
+        <span class="small-title">{{ playback.title }}</span>
+      </button>
+      <button
+        type="button"
+        class="small-button"
+        :title="player?.paused ? 'Play' : 'Pause'"
+        :aria-label="player?.paused ? 'Play' : 'Pause'"
+        @click="player?.togglePlay()"
+      >
+        <AppIcon :name="player?.paused ? 'play' : 'pause'" />
+      </button>
+      <button
+        type="button"
+        class="small-button"
+        title="Close the video"
+        aria-label="Close the video"
+        @click="closeSmall"
+      >
+        <AppIcon name="close" />
+      </button>
+    </template>
   </div>
 </template>
 
@@ -211,5 +284,73 @@ onBeforeUnmount(() => {
   inline-size: 960px;
   opacity: 0;
   pointer-events: none;
+}
+
+/* A phone's small player: a row of the app's frame over the tabs, with the picture at its start. */
+.small-player {
+  position: relative;
+  grid-area: small;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-inline-size: 0;
+  padding-inline-end: 4px;
+  background: var(--color-surface);
+  border-block-start: 1px solid var(--color-border);
+}
+
+/* The picture takes no taps of its own: the button over it opens the video's page. */
+.small-player > :deep(.player) {
+  flex: none;
+  inline-size: 100px;
+  pointer-events: none;
+}
+
+.small-player > :deep(.player) > :not(video) {
+  display: none;
+}
+
+/* The title's button reaches over the picture before it. */
+.small-open {
+  flex: 1;
+  align-self: stretch;
+  min-inline-size: 0;
+  margin-inline-start: -104px;
+  padding: 0 4px 0 112px;
+  border: 0;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: start;
+  z-index: 1;
+  cursor: pointer;
+}
+
+.small-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.small-button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  inline-size: 48px;
+  block-size: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--color-text);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.small-button:active {
+  background: var(--color-hover);
 }
 </style>

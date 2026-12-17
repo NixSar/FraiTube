@@ -28,6 +28,20 @@ html.fraitube-android .player .icon-button {
   min-block-size: 48px;
 }
 
+/* The buttons on the video are circles, for the finger and to the eye, and a pressed one lights up in its own shape. */
+html.fraitube-android .player {
+  -webkit-tap-highlight-color: transparent;
+}
+
+html.fraitube-android .player .icon-button {
+  border-radius: 50%;
+}
+
+html.fraitube-android .player .icon-button:active:not(:disabled),
+html.fraitube-android .player .middle-button:active:not(:disabled) {
+  background: rgb(255 255 255 / 30%);
+}
+
 html.fraitube-android .player .bar {
   gap: 2px;
 }
@@ -94,18 +108,28 @@ html.fraitube-pip .banner {
   display: none !important;
 }
 
+html.fraitube-pip .small-player > button {
+  display: none;
+}
+
 html.fraitube-pip .player {
   position: fixed !important;
   inset: 0;
   z-index: 2000;
-  inline-size: 100vw;
+  inline-size: 100vw !important;
   block-size: 100vh;
   aspect-ratio: auto;
+}
+
+/* The PiP window takes no taps and shows no controls, so the message of a stopped video stands in its middle. */
+html.fraitube-pip .player .message.stopped {
+  padding-block-end: 16px;
 }
 
 html.fraitube-pip .player .controls,
 html.fraitube-pip .player .middle,
 html.fraitube-pip .player .notices,
+html.fraitube-pip .player .try-again,
 html.fraitube-pip .player .skip-notice {
   display: none !important;
 }

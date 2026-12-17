@@ -22,6 +22,39 @@ export function controlsHideDelay(state: ControlsState): number | undefined {
   return state.pointerInside || state.inUse ? undefined : PAUSED_HIDE_MS
 }
 
+/** A mouse event this soon after a finger lifted, in milliseconds, belongs to that finger's tap. */
+export const TOUCH_CLICK_MS = 700
+
+/** Follows the fingers on the player, to tell the touch that only brings up the hidden controls from the ones that act. */
+export interface RevealingTouch {
+  /** A finger touched the player. */
+  start(controlsShown: boolean): void
+  /** The finger lifted. */
+  end(): void
+  /** True for a mouse event that comes from the touch that brought up the controls. */
+  owns(): boolean
+}
+
+export function createRevealingTouch(now: () => number = () => performance.now()): RevealingTouch {
+  let revealing = false
+  let liftedAt = -Infinity
+  return {
+    start(controlsShown) {
+      revealing = !controlsShown
+      liftedAt = -Infinity
+    },
+    end() {
+      if (revealing) {
+        revealing = false
+        liftedAt = now()
+      }
+    },
+    owns() {
+      return revealing || now() - liftedAt < TOUCH_CLICK_MS
+    }
+  }
+}
+
 /** The space, in pixels, between the player's lower edge and the subtitles menu's, plus a gap above the menu. */
 const SUBTITLES_MENU_CLEARANCE = 56
 /** The subtitles menu's least height, in pixels, about two items. */

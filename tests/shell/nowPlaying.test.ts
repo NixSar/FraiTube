@@ -11,6 +11,7 @@ import {
   handOffToPip,
   handOverNow,
   historyVideoOf,
+  inSmallPlayer,
   isMarkedShort,
   takingOver,
   loadingVideo,
@@ -92,6 +93,34 @@ describe('leaving the watch page', () => {
   it('closes a video that cannot play or has ended, whatever the PiP setting', () => {
     expect(placeAfterLeaving(true, false)).toBe('closed')
     expect(placeAfterLeaving(false, false)).toBe('closed')
+  })
+})
+
+describe('leaving the watch page on a phone', () => {
+  it('keeps a playing video in the small player and closes a paused one, whatever the PiP setting', () => {
+    for (const pipOnLeave of [true, false]) {
+      expect(placeAfterLeaving(pipOnLeave, true, { playing: true })).toBe('small')
+      expect(placeAfterLeaving(pipOnLeave, true, { playing: false })).toBe('closed')
+    }
+  })
+
+  it('closes a video that cannot play or has ended', () => {
+    expect(placeAfterLeaving(true, false, { playing: true })).toBe('closed')
+  })
+
+  it('ends the small player when its video closes or another one opens, and keeps the video for its own page', async () => {
+    const getPlayback = vi.fn((videoId: string) => Promise.resolve(video(videoId)))
+    stubBridge(getPlayback)
+    await openVideo('aaaaaaaaaaa')
+    inSmallPlayer.value = true
+    await openVideo('aaaaaaaaaaa')
+    expect(getPlayback).toHaveBeenCalledTimes(1)
+    expect(playback.value?.videoId).toBe('aaaaaaaaaaa')
+    await openVideo('bbbbbbbbbbb')
+    expect(inSmallPlayer.value).toBe(false)
+    inSmallPlayer.value = true
+    closeVideo()
+    expect(inSmallPlayer.value).toBe(false)
   })
 })
 

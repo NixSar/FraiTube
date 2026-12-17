@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- A video that gets stuck while buffering recovers by itself. After 20 seconds without success it stops and shows a "Try again" button, which carries on from the same second.
+- Android: going to another page keeps the video playing in a small player at the bottom of the screen.
+- Android: play, pause, next and previous work from headphones and the lock screen.
+- Android: a video in full screen keeps playing when the phone is locked.
+- Android: Play in the notification starts a video that was paused before leaving the app.
+- Android: the touch that brings up the controls does nothing else, and a touch on the picture does not pause.
+- Android: the buttons on the video have round touch areas.
+- Volume up to 100% plays without extra sound processing, against crackling.
+
 ## 1.2.3 - 2026-12-14
 
 - A video YouTube answers with "Sign in to confirm you're not a bot" is loaded up to three more times, each with a fresh page and token.

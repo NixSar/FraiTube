@@ -10,7 +10,7 @@ import WatchActions from './WatchActions.vue'
 import { startSecondsFrom, subtitlesFrom, withoutStart } from '../../../shared/pip'
 import { SettingKey } from '../../../shared/settings'
 import { settings } from '../../settings'
-import { controls, details, loadingVideo, markShort, openVideo, pageSlot, playback, playbackError } from './nowPlaying'
+import { controls, details, inSmallPlayer, loadingVideo, markShort, openVideo, pageSlot, playback, playbackError } from './nowPlaying'
 import { UP_NEXT_BESIDE_QUERY, upNextPlace } from './upNext'
 import { playlistIdFrom } from '../../../shared/playlists'
 import PlaylistQueue from '../playlists/PlaylistQueue.vue'
@@ -93,7 +93,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   pageSlot.value = undefined
-  closeQueue()
+  // A video that goes on in the small player keeps its playlist.
+  if (!inSmallPlayer.value) {
+    closeQueue()
+  }
   besideQuery.removeEventListener('change', onBesideChange)
 })
 </script>

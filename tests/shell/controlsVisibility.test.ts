@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest'
 import {
   CONTROL_PART_MIN_WIDTH,
   controlsHideDelay,
+  createRevealingTouch,
   HIDE_CONTROLS_MS,
   nextMenuIndex,
   PAUSED_HIDE_MS,
   shownControlParts,
   subtitlesMenuMaxHeight,
+  TOUCH_CLICK_MS,
   type ControlPart
 } from '../../packages/shell/src/renderer/modules/watch/controlsVisibility'
 import { ICONS, isIconName } from '../../packages/shell/src/renderer/components/icons'
@@ -50,6 +52,37 @@ describe('subtitles menu', () => {
   })
 })
 
+describe('the touch that brings up hidden controls', () => {
+  it('owns the mouse events it causes, so they reach no button and no seek bar', () => {
+    let now = 1000
+    const touch = createRevealingTouch(() => now)
+    touch.start(false)
+    expect(touch.owns()).toBe(true)
+    now = 5000
+    touch.end()
+    now += TOUCH_CLICK_MS - 1
+    expect(touch.owns()).toBe(true)
+    now += 1
+    expect(touch.owns()).toBe(false)
+  })
+
+  it('leaves a touch alone that finds the controls shown, even right after the first one', () => {
+    let now = 1000
+    const touch = createRevealingTouch(() => now)
+    touch.start(false)
+    touch.end()
+    now += 100
+    touch.start(true)
+    expect(touch.owns()).toBe(false)
+    touch.end()
+    expect(touch.owns()).toBe(false)
+  })
+
+  it('leaves a mouse alone', () => {
+    expect(createRevealingTouch(() => 0).owns()).toBe(false)
+  })
+})
+
 describe('control bar parts', () => {
   /** The parts left out as the player narrows, first to last. */
   function droppingOrder(): ControlPart[] {
@@ -89,7 +122,7 @@ describe('icons', () => {
   })
 
   it('has every player icon', () => {
-    for (const name of ['play', 'pause', 'volume', 'mute', 'subtitles', 'fullscreen', 'exitFullscreen', 'pip']) {
+    for (const name of ['play', 'pause', 'volume', 'mute', 'subtitles', 'fullscreen', 'exitFullscreen', 'pip', 'close']) {
       expect(isIconName(name)).toBe(true)
     }
     expect(isIconName('missing')).toBe(false)

@@ -8,6 +8,9 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.MediaMetadata
+import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -30,6 +33,25 @@ internal class BackgroundWebView(context: Context) : WebView(context) {
     override fun onWindowVisibilityChanged(visibility: Int) {
         super.onWindowVisibilityChanged(if (keepRunning) View.VISIBLE else visibility)
     }
+
+    /** Tells the page again whether it is on screen, after `keepRunning` changed. */
+    fun applyVisibility() {
+        onWindowVisibilityChanged(windowVisibility)
+    }
+}
+
+/**
+ * Holds the web view's full screen part, which Android tells on its own when the screen goes off:
+ * like the web view, it counts as on screen for as long as the page keeps running.
+ */
+private class FullscreenFrame(context: Context, private val webView: BackgroundWebView) : FrameLayout(context) {
+    override fun dispatchWindowVisibilityChanged(visibility: Int) {
+        super.dispatchWindowVisibilityChanged(if (webView.keepRunning) View.VISIBLE else visibility)
+    }
+
+    fun applyVisibility() {
+        dispatchWindowVisibilityChanged(windowVisibility)
+    }
 }
 
 /**
@@ -51,7 +73,7 @@ internal class PlayerWindow(
     private var hasNext = false
     private var askedForNotifications = false
 
-    private var fullscreenView: View? = null
+    private var fullscreenView: FullscreenFrame? = null
     private var fullscreenCallback: WebChromeClient.CustomViewCallback? = null
 
     /** True while the video fills the screen or the app is shrunk into picture-in-picture: the page then needs no room kept for the system bars. */
@@ -70,10 +92,12 @@ internal class PlayerWindow(
                 callback.onCustomViewHidden()
                 return
             }
-            fullscreenView = view
+            val frame = FullscreenFrame(activity, webView)
+            frame.setBackgroundColor(Color.BLACK)
+            frame.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            fullscreenView = frame
             fullscreenCallback = callback
-            view.setBackgroundColor(Color.BLACK)
-            container.addView(view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            container.addView(frame, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
             activity.window.insetsController?.let {
                 it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 it.hide(WindowInsets.Type.systemBars())
@@ -83,8 +107,9 @@ internal class PlayerWindow(
         }
 
         override fun onHideCustomView() {
-            val view = fullscreenView ?: return
-            container.removeView(view)
+            val frame = fullscreenView ?: return
+            container.removeView(frame)
+            frame.removeAllViews()
             fullscreenView = null
             fullscreenCallback = null
             activity.window.insetsController?.show(WindowInsets.Type.systemBars())
@@ -109,7 +134,9 @@ internal class PlayerWindow(
         this.hasNext = hasNext
 
         webView.keepRunning = this.playing
+        showInSession()
         if (this.playing) {
+            main.removeCallbacks(restAgain)
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         } else {
             activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -131,11 +158,58 @@ internal class PlayerWindow(
     }
 
     private val main = Handler(Looper.getMainLooper())
-    private val stopService = Runnable { PlaybackService.stop(activity) }
+    private val stopService = Runnable {
+        PlaybackService.stop(activity)
+        session.isActive = false
+    }
+
+    /** A page woken to play that did not start rests again when the app is out of sight. */
+    private val restAgain = Runnable {
+        webView.keepRunning = playing
+        applyVisibility()
+    }
+
+    /**
+     * Tells Android about the video, so the media keys of headphones, the lock screen and the
+     * notification's buttons reach it.
+     */
+    private val session = MediaSession(activity, "FraiTube").apply {
+        setCallback(object : MediaSession.Callback() {
+            override fun onPlay() = setPlaying(true)
+            override fun onPause() = setPlaying(false)
+            override fun onStop() = setPlaying(false)
+            override fun onSkipToPrevious() = step(false)
+            override fun onSkipToNext() = step(true)
+        }, main)
+    }
+
+    private fun showInSession() {
+        if (!hasVideo) {
+            return
+        }
+        var actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_STOP
+        if (hasPrevious) {
+            actions = actions or PlaybackState.ACTION_SKIP_TO_PREVIOUS
+        }
+        if (hasNext) {
+            actions = actions or PlaybackState.ACTION_SKIP_TO_NEXT
+        }
+        val state = if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        session.setPlaybackState(
+            PlaybackState.Builder().setActions(actions).setState(state, PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (playing) 1f else 0f).build()
+        )
+        session.setMetadata(MediaMetadata.Builder().putString(MediaMetadata.METADATA_KEY_TITLE, title.ifEmpty { "FraiTube" }).build())
+        session.isActive = true
+    }
+
+    private fun applyVisibility() {
+        webView.applyVisibility()
+        fullscreenView?.applyVisibility()
+    }
 
     private fun showService() {
         try {
-            PlaybackService.show(activity, title, playing, hasPrevious, hasNext)
+            PlaybackService.show(activity, title, playing, hasPrevious, hasNext, session.sessionToken)
         } catch (error: IllegalStateException) {
             // Android refuses to start the service while the app is out of sight; it starts when the app is back in front.
         }
@@ -176,18 +250,37 @@ internal class PlayerWindow(
         container.requestApplyInsets()
     }
 
-    /** The notification's button: asks the page to play or pause. */
+    /**
+     * The notification's button or a media key: asks the page to play or pause. Out of sight the page
+     * of a paused video rests, and the web view plays nothing in a resting page, so it is woken first.
+     */
     fun setPlaying(play: Boolean) {
+        if (play) {
+            wake()
+        }
         webView.evaluateJavascript("window.fraitubeAndroid && window.fraitubeAndroid.setPlaying($play)", null)
     }
 
-    /** The notification's Previous or Next button: asks the page to open that video. */
+    private fun wake() {
+        if (!hasVideo) {
+            return
+        }
+        webView.keepRunning = true
+        applyVisibility()
+        main.removeCallbacks(restAgain)
+        main.postDelayed(restAgain, WAKE_MS)
+    }
+
+    /** The notification's Previous or Next button, or a media key: asks the page to open that video, which then plays. */
     fun step(next: Boolean) {
+        wake()
         webView.evaluateJavascript("window.fraitubeAndroid && window.fraitubeAndroid.step($next)", null)
     }
 
     fun release() {
         main.removeCallbacks(stopService)
+        main.removeCallbacks(restAgain)
+        session.release()
         PlaybackService.stop(activity)
     }
 
@@ -223,6 +316,9 @@ internal class PlayerWindow(
 
     private companion object {
         const val STOP_DELAY_MS = 5_000L
+
+        /** How long a page woken to play has to start, long enough for another video to load first. */
+        const val WAKE_MS = 30_000L
         const val NOTIFICATIONS_REQUEST = 4201
     }
 }

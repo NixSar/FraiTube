@@ -548,9 +548,10 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
   grid-template-areas:
     'banner banner'
     'top top'
-    'nav content';
+    'nav content'
+    'nav small';
   grid-template-columns: 200px 1fr;
-  grid-template-rows: auto auto 1fr;
+  grid-template-rows: auto auto 1fr auto;
   block-size: 100vh;
 }
 
@@ -847,9 +848,10 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
       'banner'
       'top'
       'content'
+      'small'
       'nav';
-    grid-template-columns: 1fr;
-    grid-template-rows: auto auto 1fr auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr auto auto;
   }
 
   .top-bar {

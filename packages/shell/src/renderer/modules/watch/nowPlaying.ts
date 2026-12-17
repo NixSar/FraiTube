@@ -40,6 +40,8 @@ export const pageSlot = shallowRef<HTMLElement>()
 export const controls = shallowRef<PlayerControls>()
 /** True while the video plays on out of sight, after leaving its watch page, until the PiP window takes over. */
 export const handingOff = ref(false)
+/** True on a phone while the video plays in the small player over the tabs, after leaving its watch page. */
+export const inSmallPlayer = ref(false)
 /** True while the next video shown waits, buffered, to take over from the PiP window. */
 export const takingOver = ref(false)
 /** A video handed to the PiP window stops here after this long, even when the PiP window never took over. */
@@ -168,9 +170,13 @@ function shownDetailsId(): string | undefined {
 /**
  * Leaving the watch page: with the PiP setting on, a video that can carry on goes into the PiP
  * window, playing or paused as it was. With the setting off, or for a video that cannot play or has
- * ended, the video closes.
+ * ended, the video closes. A phone has one window: there a playing video goes into the small player
+ * over the tabs, and a paused one closes.
  */
-export function placeAfterLeaving(pipOnLeave: boolean, canMoveToPip: boolean): 'pip' | 'closed' {
+export function placeAfterLeaving(pipOnLeave: boolean, canMoveToPip: boolean, phone?: { playing: boolean }): 'pip' | 'small' | 'closed' {
+  if (phone) {
+    return phone.playing && canMoveToPip ? 'small' : 'closed'
+  }
   return pipOnLeave && canMoveToPip ? 'pip' : 'closed'
 }
 
@@ -197,6 +203,7 @@ export async function openVideo(videoId: string, start?: number, subtitles?: str
     return
   }
   const id = ++loadId
+  inSmallPlayer.value = false
   playback.value = undefined
   details.value = undefined
   startSeconds.value = start
@@ -281,6 +288,7 @@ export function closeVideo(): void {
   loadId++
   clearTimeout(handOffTimer)
   handingOff.value = false
+  inSmallPlayer.value = false
   takingOver.value = false
   returningVideoId = undefined
   playback.value = undefined

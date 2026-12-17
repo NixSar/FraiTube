@@ -1,12 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import {
   createStallWatch,
+  createStuckWatch,
+  gapJump,
   RECONNECT_CALM_MS,
   RECONNECT_MAX_WAIT_MS,
   reconnectWaitMs,
   resumeStart,
   STALL_MS,
   streamStartFor,
+  STUCK_JUMP_MS,
   switchDataState,
   waitForData
 } from '../../packages/player/src/recovery'
@@ -79,6 +82,86 @@ describe('createStallWatch', () => {
     pass(STALL_MS)
     expect(watch.stalled(false)).toBe(false)
     expect(watch.stalled(true)).toBe(true)
+  })
+})
+
+describe('createStuckWatch', () => {
+  /** Looks every half second at a video standing at `time`, and gives what each look said, by second. */
+  function standStill(watch: ReturnType<typeof createStuckWatch>, clock: { now: number }, time: number, seconds: number, hasData = false): Record<number, string> {
+    const said: Record<number, string> = {}
+    for (let passed = 0.5; passed <= seconds; passed += 0.5) {
+      clock.now += 500
+      const action = watch.look(time, true, hasData)
+      if (action && action !== 'jump') {
+        said[passed] = action
+      }
+    }
+    return said
+  }
+
+  it('asks for a reconnect once after 10 seconds without moving, and for a stop after 20', () => {
+    const clock = { now: 0 }
+    const watch = createStuckWatch(() => clock.now)
+    watch.look(4, true, false)
+    expect(standStill(watch, clock, 4, 20)).toEqual({ 10: 'reconnect', 20: 'stop' })
+  })
+
+  it('gives a video whose data has come 2 more seconds to move before the stop', () => {
+    const clock = { now: 0 }
+    const watch = createStuckWatch(() => clock.now)
+    watch.look(4, true, false)
+    expect(standStill(watch, clock, 4, 22, true)).toEqual({ 10: 'reconnect', 22: 'stop' })
+  })
+
+  it('asks to jump a gap from 2 seconds on', () => {
+    const clock = { now: 0 }
+    const watch = createStuckWatch(() => clock.now)
+    watch.look(4, true, false)
+    clock.now = STUCK_JUMP_MS - 1
+    expect(watch.look(4, true, false)).toBeUndefined()
+    clock.now = STUCK_JUMP_MS
+    expect(watch.look(4, true, false)).toBe('jump')
+  })
+
+  it('counts anew once the video moves, and not while it is paused', () => {
+    const clock = { now: 0 }
+    const watch = createStuckWatch(() => clock.now)
+    watch.look(4, true, false)
+    expect(standStill(watch, clock, 4, 9.5)).toEqual({})
+    expect(standStill(watch, clock, 5, 10)).toEqual({})
+    for (let looks = 0; looks < 100; looks++) {
+      clock.now += 500
+      expect(watch.look(5, false, false)).toBeUndefined()
+    }
+    expect(standStill(watch, clock, 5, 9.5)).toEqual({})
+  })
+
+  it('does not count the time the computer slept', () => {
+    const clock = { now: 0 }
+    const watch = createStuckWatch(() => clock.now)
+    watch.look(4, true, false)
+    clock.now += 3_600_000
+    expect(watch.look(4, true, false)).not.toBe('stop')
+  })
+})
+
+describe('gapJump', () => {
+  it('leads to the data after a small gap', () => {
+    expect(gapJump([[0, 4], [4.4, 30]], 4)).toBe(4.4)
+    expect(gapJump([[4.4, 30]], 4)).toBe(4.4)
+    expect(gapJump([[0, 4.05], [4.4, 30]], 4)).toBe(4.4)
+  })
+
+  it('leads over the gap when the video stands a little before it, as Android does', () => {
+    expect(gapJump([[0, 19.38], [19.98, 73.32]], 19.13)).toBe(19.98)
+    expect(gapJump([[0, 19.5], [20.4, 73.32]], 19.13)).toBe(20.4)
+  })
+
+  it('leads nowhere while there is data at the playhead, over a wide gap, or without data ahead', () => {
+    expect(gapJump([[0, 30], [31, 40]], 4)).toBeUndefined()
+    expect(gapJump([[0, 4], [9, 30]], 4)).toBeUndefined()
+    expect(gapJump([[0, 4]], 4)).toBeUndefined()
+    expect(gapJump([], 4)).toBeUndefined()
   })
 })
 

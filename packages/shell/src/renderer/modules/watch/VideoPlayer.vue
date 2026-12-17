@@ -5,6 +5,8 @@ import {
   attachPlayer,
   chapterAt,
   chapterBreaks,
+  createStuckWatch,
+  gapJump,
   getVolumeControl,
   MAX_VOLUME,
   newestRows,
@@ -45,8 +47,8 @@ import { bufferedForHandOver, HAND_OVER_WAIT_MS } from './handOver'
 import { historyVideoOf, markTroubled, type VideoSteps } from './nowPlaying'
 import { startingSubtitleTrack } from './subtitleStart'
 import { setSetting, settings } from '../../settings'
-import { playerStatusText, TROUBLED_AFTER_MS } from './playerStatus'
-import { controlsHideDelay, nextMenuIndex, shownControlParts, subtitlesMenuMaxHeight, type ControlsState } from './controlsVisibility'
+import { playerStatusText, STOPPED_MESSAGE, TROUBLED_AFTER_MS } from './playerStatus'
+import { controlsHideDelay, createRevealingTouch, nextMenuIndex, shownControlParts, subtitlesMenuMaxHeight, type ControlsState } from './controlsVisibility'
 import AppIcon from '../../components/AppIcon.vue'
 import WaitingMessage from '../../components/WaitingMessage.vue'
 
@@ -66,7 +68,7 @@ const props = defineProps<{
 }>()
 /**
  * `pip`: the PiP button was pressed, after leaving full screen. `offPage` means the player is kept
- * out of sight, playing on until the PiP window takes over.
+ * out of sight, playing on until the PiP window takes over, or on a phone shown in the small player.
  * `waitForHandOver` loads the video paused at its start and buffers it; `readyToTakeOver` then
  * says it can carry on from the other player, which `takeOver` does.
  * `startSubtitles` is the subtitle track a moved video brings, empty for off.
@@ -86,6 +88,8 @@ const JUMP_STEP_SECONDS = 10
 const VOLUME_STEP = 5
 /** With less than this buffered ahead, in seconds, a reconnecting video counts as out of data. */
 const BUFFER_OUT_SECONDS = 0.5
+/** How often a playing video is looked at, to notice when it stands still. */
+const STUCK_LOOK_MS = 500
 /** How often the position of a playing video is saved. */
 const SAVE_POSITION_MS = 5000
 /** How long the "Skipped" notice with its Undo button stays. */
@@ -94,8 +98,8 @@ const SKIP_NOTICE_MS = 6000
 const SUBTITLE_ERROR_MS = 6000
 /** Width of the preview picture shown over the seek bar, in pixels. */
 const PREVIEW_WIDTH = 176
-/** A click this soon after a finger lifted, in milliseconds, is that finger's tap. */
-const TOUCH_CLICK_MS = 700
+/** On a phone a touch on the picture only shows the controls; a click with a mouse plays or pauses. */
+const onPhone = window.fraitube.phone === true
 
 const box = useTemplateRef<HTMLDivElement>('box')
 const videoElement = useTemplateRef<HTMLVideoElement>('video')
@@ -107,6 +111,8 @@ const buffering = ref(false)
 const reloading = ref(false)
 /** True while a stopped video reconnects. */
 const reconnecting = ref(false)
+/** True once a video that stood still for too long was stopped, until it is played again. */
+const stopped = ref(false)
 /** The quality being switched to, while a quality switch runs. */
 const switchingTo = ref('')
 /** Where the video starts, until its first picture shows. */
@@ -131,10 +137,7 @@ const volume = ref(savedVolume())
 const muted = ref(false)
 const fullscreen = ref(false)
 const controlsShown = ref(true)
-/** True while a finger that showed the hidden controls is still down. */
-let touchShowedControls = false
-/** When a finger that showed the hidden controls lifted, in page time. */
-let controlsShownByTouchAt = -Infinity
+const revealingTouch = createRevealingTouch()
 /** True while the pointer is over the player. */
 const pointerInside = ref(false)
 /** True while keyboard focus is inside the controls. */
@@ -186,6 +189,7 @@ let qualityPicked = false
 let volumeTimer: ReturnType<typeof setTimeout> | undefined
 let frame = 0
 let resizeObserver: ResizeObserver | undefined
+let stuckTimer: ReturnType<typeof setInterval> | undefined
 let positionTimer: ReturnType<typeof setInterval> | undefined
 /** The video whose position is saved. Set once it plays, so a video still starting never overwrites its saved place. */
 let trackedVideoId: string | undefined
@@ -492,7 +496,7 @@ function startVideo(startSeconds: number): void {
 async function applyQuality(): Promise<void> {
   const element = videoElement.value
   const videoFormat = wantedVideoFormat()
-  if (!player || !element || recovering || !videoFormat || qualityHeight(videoFormat) === playingHeight.value) {
+  if (!player || !element || recovering || stopped.value || !videoFormat || qualityHeight(videoFormat) === playingHeight.value) {
     return
   }
   const source = buildSource(videoFormat)
@@ -573,15 +577,15 @@ async function reconnect(id: number): Promise<void> {
 }
 
 /**
- * Reconnects a stopped video with fresh playback data, trying again with growing waits for as long
- * as the video is open. The video plays on through what it has buffered and carries on from there,
- * or from a position sought to meanwhile. Once it has to wait, the last picture stays on screen with
- * "Reconnecting", and fullscreen, volume, quality and subtitles stay. `resume` plays a video that a
- * failed quality switch left paused.
+ * Reconnects a stopped video with fresh playback data, trying again with growing waits until it
+ * works or the video has stood still for too long (`checkStuck`). The video plays on through what it
+ * has buffered and carries on from there, or from a position sought to meanwhile. Once it has to wait,
+ * the last picture stays on screen with "Reconnecting", and fullscreen, volume, quality and subtitles
+ * stay. `resume` plays a video that a failed quality switch left paused.
  */
 async function recover(resume?: boolean): Promise<void> {
   const element = videoElement.value
-  if (recovering || !player || !element) {
+  if (recovering || stopped.value || !player || !element) {
     return
   }
   const id = loadId
@@ -622,6 +626,86 @@ async function recover(resume?: boolean): Promise<void> {
       reconnecting.value = false
     }
   }
+}
+
+const stuckWatch = createStuckWatch()
+
+/**
+ * Helps a video that should play but stands still: over a small gap in its data, then by reconnecting.
+ * Stops it when neither helps.
+ */
+function checkStuck(): void {
+  const element = videoElement.value
+  if (!element || !player) {
+    return
+  }
+  updateBuffered(element)
+  const time = element.currentTime
+  const action = stuckWatch.look(time, isPlaying() && !element.ended && !stopped.value, bufferedEnd.value > time)
+  if (action === 'jump') {
+    jumpGap(element)
+  } else if (action === 'reconnect') {
+    reconnectStuck()
+  } else if (action === 'stop') {
+    stopStuck(element)
+  }
+}
+
+function jumpGap(element: HTMLVideoElement): void {
+  const ranges = Array.from({ length: element.buffered.length }, (_, i) => [element.buffered.start(i), element.buffered.end(i)] as const)
+  const target = gapJump(ranges, element.currentTime)
+  if (target !== undefined) {
+    log('info', 'player', `Jumping a gap in the data of ${props.playback.videoId} from ${playheadText()} to ${target.toFixed(1)} s`)
+    element.currentTime = target
+  }
+}
+
+/** A video still starting has asked for its data only now, so it is left to wait. */
+function reconnectStuck(): void {
+  if (startingAt.value !== undefined) {
+    return
+  }
+  if (reloading.value) {
+    // A quality switch whose data never came holds the player until it is ended.
+    const resume = resumeAfterReload
+    player?.halt()
+    void recover(resume)
+  } else {
+    void recover()
+  }
+}
+
+/** Ends every try to get the video going. Its picture and place stay, and playing it again tries anew. */
+function stopStuck(element: HTMLVideoElement): void {
+  log('warn', 'player', `Stopped ${props.playback.videoId}, which stood still at ${playheadText()}, ${bufferedAheadText()} buffered ahead`)
+  loadId++
+  stopped.value = true
+  error.value = STOPPED_MESSAGE
+  recovering = false
+  reconnecting.value = false
+  reloading.value = false
+  resumeAfterReload = false
+  buffering.value = false
+  switchingTo.value = ''
+  player?.halt()
+  element.pause()
+}
+
+/** The video plays. One that was stopped reconnects first, from where it stands. */
+function onPlay(): void {
+  paused.value = false
+  showControls()
+  if (!stopped.value) {
+    return
+  }
+  stopped.value = false
+  error.value = ''
+  buffering.value = true
+  reconnectAttempt = 0
+  if (segments.value.length === 0 && !props.playback.isLive) {
+    void loadSegments(props.playback.videoId, loadId)
+  }
+  void recover()
 }
 
 function chooseQuality(value: string): void {
@@ -717,6 +801,7 @@ function toggleSubtitles(): void {
 
 async function load(): Promise<void> {
   const id = ++loadId
+  stopped.value = false
   savePosition()
   trackedVideoId = undefined
   player?.destroy()
@@ -876,7 +961,7 @@ function canMoveToPip(): boolean {
   return player !== undefined && !hasEnded()
 }
 
-defineExpose({ seekTo, currentTime, pause, isPlaying, playheadSeconds, takeOver, subtitleTrackId, hasEnded, canMoveToPip })
+defineExpose({ seekTo, currentTime, pause, paused, togglePlay, isPlaying, playheadSeconds, takeOver, subtitleTrackId, hasEnded, canMoveToPip })
 
 function onSeekInput(event: Event): void {
   // A finger drags without ever hovering, so the bar is measured and the controls kept shown here too.
@@ -951,29 +1036,31 @@ function showControls(): void {
   scheduleHide()
 }
 
-/** A finger on the player shows hidden controls. The tap that showed them does not also play or pause. */
+/** A finger on the player shows hidden controls. */
 function onTouchStart(): void {
-  touchShowedControls = !controlsShown.value
+  revealingTouch.start(controlsShown.value)
   showControls()
 }
 
-function onTouchEnd(): void {
-  if (touchShowedControls) {
-    touchShowedControls = false
-    controlsShownByTouchAt = performance.now()
-  }
-}
-
-/** Runs a tap's action, unless that tap only showed the hidden controls. */
-function unlessRevealingTap(action: () => void): void {
-  if (performance.now() - controlsShownByTouchAt < TOUCH_CLICK_MS) {
+/**
+ * The touch that brought up the hidden controls does nothing else: the mouse events the browser makes
+ * of it are stopped here, before they reach the button or the seek bar now under the finger. The
+ * Undo button of a skipped segment and "Try again" show without the controls, so they take the first touch.
+ */
+function stopRevealingTouch(event: MouseEvent): void {
+  if (event.target instanceof Element && event.target.closest('.skip-notice, .try-again')) {
     return
   }
-  action()
+  if (revealingTouch.owns()) {
+    event.preventDefault()
+    event.stopPropagation()
+  }
 }
 
 function onVideoClick(): void {
-  unlessRevealingTap(togglePlay)
+  if (!onPhone) {
+    togglePlay()
+  }
 }
 
 function onPointerOver(): void {
@@ -1182,7 +1269,7 @@ watch(() => props.playback, () => void load())
 
 // A video that waits TROUBLED_AFTER_MS for data is noted as troubled, until it shows nothing to wait for again.
 let troubledTimer: ReturnType<typeof setTimeout> | undefined
-watch(() => (status.value ? props.playback.videoId : undefined), (waitingVideoId) => {
+watch(() => (status.value || stopped.value ? props.playback.videoId : undefined), (waitingVideoId) => {
   clearTimeout(troubledTimer)
   if (waitingVideoId) {
     troubledTimer = setTimeout(() => markTroubled(waitingVideoId, true), TROUBLED_AFTER_MS)
@@ -1237,6 +1324,7 @@ onMounted(() => {
       savePosition()
     }
   }, SAVE_POSITION_MS)
+  stuckTimer = setInterval(checkStuck, STUCK_LOOK_MS)
   void load()
 })
 
@@ -1245,6 +1333,7 @@ onBeforeUnmount(() => {
   trackedVideoId = undefined
   clearTimeout(handOverTimer)
   clearInterval(positionTimer)
+  clearInterval(stuckTimer)
   clearTimeout(skipNoticeTimer)
   clearTimeout(subtitleErrorTimer)
   clearTimeout(troubledTimer)
@@ -1275,14 +1364,18 @@ onBeforeUnmount(() => {
     @mousemove="onPointerOver"
     @mouseleave="onPointerLeave"
     @touchstart.passive="onTouchStart"
-    @touchend.passive="onTouchEnd"
-    @touchcancel.passive="onTouchEnd"
+    @touchend.passive="revealingTouch.end()"
+    @touchcancel.passive="revealingTouch.end()"
+    @mousemove.capture="stopRevealingTouch"
+    @mousedown.capture="stopRevealingTouch"
+    @mouseup.capture="stopRevealingTouch"
+    @click.capture="stopRevealingTouch"
   >
     <video
       ref="video"
       @click="onVideoClick"
       @dblclick="compact || toggleFullscreen()"
-      @play="paused = false; showControls()"
+      @play="onPlay"
       @pause="onPause"
       @ended="onEnded"
       @waiting="onWaiting"
@@ -1305,8 +1398,19 @@ onBeforeUnmount(() => {
     <p
       v-if="error"
       class="message error"
+      :class="{ stopped }"
     >
-      <span>{{ error }}</span>
+      <span>
+        {{ error }}
+        <button
+          v-if="stopped"
+          type="button"
+          class="try-again"
+          @click="togglePlay"
+        >
+          Try again
+        </button>
+      </span>
     </p>
     <p
       v-else-if="status"
@@ -1345,6 +1449,7 @@ onBeforeUnmount(() => {
     </div>
     <div
       v-if="steps && !stepsInBar"
+      v-show="!stopped"
       class="middle"
       @dblclick.stop
     >
@@ -1354,7 +1459,7 @@ onBeforeUnmount(() => {
         title="Previous video"
         aria-label="Previous video"
         :disabled="!steps.previous"
-        @click="unlessRevealingTap(() => emit('previous'))"
+        @click="emit('previous')"
       >
         <AppIcon
           name="previous"
@@ -1366,7 +1471,7 @@ onBeforeUnmount(() => {
         class="middle-button play"
         :title="paused ? 'Play' : 'Pause'"
         :aria-label="paused ? 'Play' : 'Pause'"
-        @click="unlessRevealingTap(togglePlay)"
+        @click="togglePlay"
       >
         <AppIcon
           :name="paused ? 'play' : 'pause'"
@@ -1379,7 +1484,7 @@ onBeforeUnmount(() => {
         title="Next video"
         aria-label="Next video"
         :disabled="!steps.next"
-        @click="unlessRevealingTap(() => emit('next'))"
+        @click="emit('next')"
       >
         <AppIcon
           name="next"
@@ -1693,6 +1798,11 @@ video {
   background: rgb(0 0 0 / 70%);
 }
 
+/* The controls show under a stopped video, so its message stands above them. */
+.message.stopped {
+  padding-block-end: 88px;
+}
+
 .error {
   color: #ff8a8a;
 }
@@ -1735,7 +1845,7 @@ video {
 
 /*
  * On a phone, Previous, Play or Pause and Next sit in the middle of the picture above the seek bar,
- * shown with the controls. Only the buttons take taps; the rest of the picture still plays or pauses.
+ * shown with the controls. Only the buttons take taps; the rest of the picture only shows the controls.
  */
 .middle {
   position: absolute;
@@ -1872,6 +1982,12 @@ video {
   font-size: 0.85rem;
 }
 
+.try-again {
+  margin-inline-start: 8px;
+  pointer-events: auto;
+}
+
+.try-again,
 .skip-notice button {
   padding: 4px 8px;
   border: 1px solid rgb(255 255 255 / 30%);

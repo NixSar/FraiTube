@@ -1,6 +1,7 @@
 import { PlayerSettingKey } from '../../shell/src/shared/playerSettings'
 import { allSettingDefinitions } from '../../shell/src/shared/settings'
 import { pathIn } from './links'
+import { whenShown } from './wake'
 import './android.css'
 
 // What the Android app adds around the screens, without changing them: it tells the Android side
@@ -106,7 +107,8 @@ export function installAndroid(): void {
         return
       }
       if (play) {
-        video.play().catch(() => undefined)
+        const wanted = video
+        void whenShown(document).then(() => wanted.play()).catch(() => undefined)
       } else {
         video.pause()
       }
