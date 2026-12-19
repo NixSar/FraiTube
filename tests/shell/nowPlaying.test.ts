@@ -351,13 +351,6 @@ describe('openVideo', () => {
     expect(playback.value?.videoId).toBe('bbbbbbbbbbb')
   })
 
-  it('shows why a video could not be loaded', async () => {
-    stubBridge(() => Promise.reject(new Error('Video unavailable')))
-    await openVideo('aaaaaaaaaaa')
-    expect(playback.value).toBeUndefined()
-    expect(playbackError.value).toBe('Video unavailable')
-  })
-
   it('shows the video\'s details while the video is still loading', async () => {
     let finish: (value: VideoPlayback) => void = () => undefined
     const shown = { videoId: 'aaaaaaaaaaa', title: 'Early' } as VideoDetails
@@ -458,11 +451,49 @@ describe('reloadVideo', () => {
     expect(startSeconds.value).toBe(0)
   })
 
-  it('tries again a video that could not be loaded', async () => {
+  it('loads a video on a later try when its data request failed at first', async () => {
+    vi.useFakeTimers()
+    try {
+      const getPlayback = vi.fn((videoId: string) => Promise.resolve(video(videoId)))
+      getPlayback.mockRejectedValueOnce(new Error('net::ERR_CONNECTION_CLOSED'))
+      stubBridge(getPlayback)
+      const opened = openVideo('aaaaaaaaaaa')
+      await vi.advanceTimersByTimeAsync(1000)
+      await opened
+      expect(getPlayback).toHaveBeenCalledTimes(2)
+      expect(playback.value?.videoId).toBe('aaaaaaaaaaa')
+      expect(playbackError.value).toBe('')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  /** Opens a video whose data request fails every time, and waits until its three tries are over. */
+  async function openFailing(getPlayback: (videoId: string) => Promise<VideoPlayback>, getVideoDetails?: (videoId: string) => Promise<VideoDetails>): Promise<void> {
+    vi.useFakeTimers()
+    try {
+      stubBridge(getPlayback, getVideoDetails)
+      const opened = openVideo('aaaaaaaaaaa', 30)
+      await vi.advanceTimersByTimeAsync(3000)
+      await opened
+    } finally {
+      vi.useRealTimers()
+    }
+  }
+
+  it('says that a video could not be loaded after three failed tries, and keeps the loading sign until then', async () => {
+    const getPlayback = vi.fn((): Promise<VideoPlayback> => Promise.reject(new Error("Error invoking remote method 'youtube:playback': Error: net::ERR_CONNECTION_CLOSED")))
+    await openFailing(getPlayback)
+    expect(getPlayback).toHaveBeenCalledTimes(3)
+    expect(playback.value).toBeUndefined()
+    expect(playbackError.value).toBe('The video could not be loaded')
+    expect(loadingVideo.value).toBe(false)
+  })
+
+  it('tries again a video that could not be loaded, also one whose details never came', async () => {
     const getPlayback = vi.fn((videoId: string): Promise<VideoPlayback> => Promise.reject(new Error(`${videoId} unavailable`)))
-    stubBridge(getPlayback, (videoId) => Promise.resolve({ videoId } as VideoDetails))
-    await openVideo('aaaaaaaaaaa', 30)
-    expect(playbackError.value).toBe('aaaaaaaaaaa unavailable')
+    await openFailing(getPlayback, () => Promise.reject(new Error('closed')))
+    expect(details.value).toBeUndefined()
     getPlayback.mockImplementation((videoId: string) => Promise.resolve(video(videoId)))
     await reloadVideo()
     expect(getPlayback).toHaveBeenLastCalledWith('aaaaaaaaaaa', true)

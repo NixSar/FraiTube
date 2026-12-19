@@ -9,7 +9,8 @@ import { closeQueue, queueQuery, queueReady, queueSteps, showQueue } from '../pl
 import { settings } from '../../settings'
 import WaitingMessage from '../../components/WaitingMessage.vue'
 import { markShort } from './nowPlaying'
-import { VIDEO_DETAILS_STATUS } from './playerStatus'
+import { loadWithRetries } from './playbackLoad'
+import { STOPPED_MESSAGE, VIDEO_DETAILS_STATUS } from './playerStatus'
 import { createPipReturn, RETURNING_STATUS } from './pipReturn'
 import VideoPlayer from './VideoPlayer.vue'
 
@@ -39,23 +40,35 @@ watch(() => [route.params['videoId'], route.query['t'], route.query['cc']], asyn
   } else {
     closeQueue()
   }
+  start.value = startSecondsFrom(t)
+  subtitles.value = subtitlesFrom(cc)
+  await load(videoId)
+}, { immediate: true })
+
+/** Loads the video's data and shows it, or that it could not be loaded, unless another load began since. */
+async function load(videoId: string): Promise<void> {
   const id = ++loadId
   playback.value = undefined
   error.value = ''
-  start.value = startSecondsFrom(t)
-  subtitles.value = subtitlesFrom(cc)
   try {
-    const result = await window.fraitube.getPlayback(videoId)
+    const result = await loadWithRetries(() => window.fraitube.getPlayback(videoId), () => id === loadId)
     if (id === loadId) {
       playback.value = result
       document.title = `${result.title} - FraiTube`
     }
-  } catch (cause) {
+  } catch {
     if (id === loadId) {
-      error.value = cause instanceof Error ? cause.message : String(cause)
+      error.value = STOPPED_MESSAGE
     }
   }
-}, { immediate: true })
+}
+
+function tryAgain(): void {
+  const videoId = route.params['videoId']
+  if (typeof videoId === 'string') {
+    void load(videoId)
+  }
+}
 
 const pipReturn = createPipReturn((videoId, seconds, cc) => window.fraitube.pipBack(videoId, seconds, cc, listId()), () => window.close())
 const returning = pipReturn.returning
@@ -206,7 +219,16 @@ function onClickCapture(event: MouseEvent): void {
       class="message"
       :class="{ error }"
     >
-      <span v-if="error">{{ error }}</span>
+      <span v-if="error">
+        {{ error }}
+        <button
+          type="button"
+          class="try-again"
+          @click="tryAgain"
+        >
+          Try again
+        </button>
+      </span>
       <WaitingMessage
         v-else
         :text="VIDEO_DETAILS_STATUS"
@@ -270,6 +292,10 @@ function onClickCapture(event: MouseEvent): void {
 
 .message.error {
   color: #ff8a8a;
+}
+
+.try-again {
+  margin-inline-start: 8px;
 }
 
 /* Over the picture, always shown, while the video goes back to the watch page. */

@@ -3,7 +3,7 @@ import { formatClock } from '../../../shared/history'
 /** Shown while a video's details are fetched, before the player starts. */
 export const VIDEO_DETAILS_STATUS = 'Getting video details'
 
-/** Shown when a video stood still for too long and was stopped. */
+/** Shown with "Try again" when a video's data could not be loaded, or when it stood still for too long and was stopped. */
 export const STOPPED_MESSAGE = 'The video could not be loaded'
 
 /** A video that has waited this long for data counts as troubled, and opens with fresh playback data next time. */

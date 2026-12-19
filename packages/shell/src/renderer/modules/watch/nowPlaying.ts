@@ -4,6 +4,8 @@ import { videoDetailsOf, type VideoDetails, type VideoPlayback } from '@fraitube
 import { MAX_HISTORY_CHANNEL_NAME_LENGTH, MAX_HISTORY_TITLE_LENGTH, type HistoryVideo } from '../../../shared/history'
 import type { HandOver } from '../../../shared/pip'
 import { queue } from '../playlists/queue'
+import { loadWithRetries } from './playbackLoad'
+import { STOPPED_MESSAGE } from './playerStatus'
 
 /** What the watch page and the frame need from the player. */
 export interface PlayerControls {
@@ -29,6 +31,7 @@ export const playback = shallowRef<VideoPlayback>()
 /** What the watch page shows about its video, known before the video can play. */
 export const details = shallowRef<VideoDetails>()
 export const loadingVideo = ref(false)
+/** Why the video's data could not be loaded, shown with "Try again". */
 export const playbackError = ref('')
 /** Where the video starts, when it does not start at its saved position. */
 export const startSeconds = ref<number>()
@@ -49,6 +52,8 @@ export const HAND_OFF_LIMIT_MS = 15_000
 
 /** The video coming back from the PiP window, until its watch page opens it. */
 let returningVideoId: string | undefined
+/** The video whose data could not be loaded, which "Try again" loads. */
+let failedVideoId: string | undefined
 
 /** The videos opened as shorts in this window, from a short's card or a Shorts link. */
 const shortVideos = new Set<string>()
@@ -222,17 +227,19 @@ export async function openVideo(videoId: string, start?: number, subtitles?: str
 
 /** Loads the video's playback and shows it, or why it could not be loaded, unless another load began since. */
 async function showPlayback(videoId: string, id: number, fresh: boolean): Promise<void> {
+  failedVideoId = undefined
   try {
-    const result = await window.fraitube.getPlayback(videoId, fresh)
+    const result = await loadWithRetries(() => window.fraitube.getPlayback(videoId, fresh), () => id === loadId)
     if (id === loadId) {
       playback.value = result
       if (shownDetailsId() !== videoId) {
         details.value = videoDetailsOf(result)
       }
     }
-  } catch (cause) {
+  } catch {
     if (id === loadId) {
-      playbackError.value = cause instanceof Error ? cause.message : String(cause)
+      failedVideoId = videoId
+      playbackError.value = STOPPED_MESSAGE
     }
   } finally {
     if (id === loadId) {
@@ -242,12 +249,12 @@ async function showPlayback(videoId: string, id: number, fresh: boolean): Promis
 }
 
 /**
- * Loads the shown video afresh from YouTube. It starts again at the second it reached, or from the
- * beginning once it has ended, with the same subtitle track, and its details stay on the page while
- * it loads.
+ * Loads the shown video afresh from YouTube, also one that could not be loaded. It starts again at
+ * the second it reached, or from the beginning once it has ended, with the same subtitle track, and
+ * its details stay on the page while it loads.
  */
 export async function reloadVideo(): Promise<void> {
-  const videoId = playback.value?.videoId ?? details.value?.videoId
+  const videoId = playback.value?.videoId ?? details.value?.videoId ?? failedVideoId
   if (!videoId) {
     return
   }
@@ -291,6 +298,7 @@ export function closeVideo(): void {
   inSmallPlayer.value = false
   takingOver.value = false
   returningVideoId = undefined
+  failedVideoId = undefined
   playback.value = undefined
   details.value = undefined
   startSeconds.value = undefined

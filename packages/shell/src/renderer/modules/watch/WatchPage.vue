@@ -10,7 +10,7 @@ import WatchActions from './WatchActions.vue'
 import { startSecondsFrom, subtitlesFrom, withoutStart } from '../../../shared/pip'
 import { SettingKey } from '../../../shared/settings'
 import { settings } from '../../settings'
-import { controls, details, inSmallPlayer, loadingVideo, markShort, openVideo, pageSlot, playback, playbackError } from './nowPlaying'
+import { controls, details, inSmallPlayer, loadingVideo, markShort, openVideo, pageSlot, playback, playbackError, reloadVideo } from './nowPlaying'
 import { UP_NEXT_BESIDE_QUERY, upNextPlace } from './upNext'
 import { playlistIdFrom } from '../../../shared/playlists'
 import PlaylistQueue from '../playlists/PlaylistQueue.vue'
@@ -124,6 +124,13 @@ onBeforeUnmount(() => {
         class="error"
       >
         {{ playbackError }}
+        <button
+          type="button"
+          class="try-again"
+          @click="reloadVideo"
+        >
+          Try again
+        </button>
       </p>
       <template v-if="details">
         <h1>{{ details.title }}</h1>
@@ -280,5 +287,20 @@ h1 {
 
 .error {
   color: #ff6b6b;
+}
+
+.try-again {
+  margin-inline-start: 8px;
+  padding: 4px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.try-again:hover {
+  background: var(--color-hover);
 }
 </style>
