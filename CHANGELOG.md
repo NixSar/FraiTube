@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.5 - 2026-12-20
 
 - A video whose data cannot be fetched is asked for two more times. If that fails as well, the page shows "The video could not be loaded" with a "Try again" button.
 
