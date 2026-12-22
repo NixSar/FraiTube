@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.6 - 2026-12-22
 
 - The videos under Perhaps This Next and in search results have the same menu as other videos: play in a new window, mark as watched, add to favorites and add to playlist.
 
