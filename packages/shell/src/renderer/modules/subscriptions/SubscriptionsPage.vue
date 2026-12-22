@@ -4,15 +4,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { timeAgo } from '@fraitube/subscriptions'
 import type { Feed, FeedVideo } from '@fraitube/subscriptions/types'
 import type { FeedProgress } from '../../../shared/bridge'
+import type { HistoryVideo } from '../../../shared/history'
 import { SettingKey, shortsShown } from '../../../shared/settings'
 import { settings } from '../../settings'
 import VideoCard from '../../components/VideoCard.vue'
 import VideoGrid from '../../components/VideoGrid.vue'
 import { usePaging } from '../../components/paging'
-import { playInNewWindowItem, type VideoMenuItem } from '../../components/videoMenu'
-import { useFavoriteMenuItem } from '../favorites/store'
-import { addToPlaylistItem } from '../playlists/store'
-import { useHistoryEntries, useWatchedMenuItem, useWatchProgress } from '../history/progress'
+import { useVideoMenu } from '../../components/videoMenuItems'
+import { useHistoryEntries, useWatchProgress } from '../history/progress'
 import FeedFilterBar from './FeedFilterBar.vue'
 import { DEFAULT_FEED_FILTERS, feedChannels, feedFiltersQuery, filterFeed, hasActiveFilters, readFeedFilters, type FeedFilters } from './feedFilters'
 import FeedLoading from './FeedLoading.vue'
@@ -36,12 +35,11 @@ const showFailed = ref(false)
 const now = ref(Date.now())
 const loadId = ref(0)
 const { progressOf } = useWatchProgress()
-const { watchedItem } = useWatchedMenuItem()
-const { favoriteItem } = useFavoriteMenuItem()
+const { menuItems } = useVideoMenu()
 
-/** A feed video's menu; its length is unknown here, so it is saved as 0. */
-function menuItems(video: FeedVideo): VideoMenuItem[] {
-  const details = {
+/** A feed video as its menu saves it; its length is unknown here, so it is saved as 0. */
+function savedFeedVideo(video: FeedVideo): HistoryVideo {
+  return {
     videoId: video.id,
     title: video.title,
     channelId: video.channelId,
@@ -49,7 +47,6 @@ function menuItems(video: FeedVideo): VideoMenuItem[] {
     durationSeconds: 0,
     ...(video.short ? { short: true } : {})
   }
-  return [playInNewWindowItem(video.id, video.short), watchedItem(details), favoriteItem(details), addToPlaylistItem(details)]
 }
 const showShorts = computed(() => shortsShown(settings[SettingKey.showShorts]))
 const route = useRoute()
@@ -258,7 +255,7 @@ onBeforeUnmount(() => {
           :channel-id="video.channelId"
           :channel-name="video.channelName"
           :details="[video.viewsText, timeAgo(video.publishedAt, now)]"
-          :menu-items="menuItems(video)"
+          :menu-items="menuItems(savedFeedVideo(video))"
           :short="video.short"
         />
       </li>

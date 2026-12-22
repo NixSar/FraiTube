@@ -11,11 +11,10 @@ import ConfirmClearDialog from '../../components/ConfirmClearDialog.vue'
 import { usePaging } from '../../components/paging'
 import VideoCard from '../../components/VideoCard.vue'
 import VideoGrid from '../../components/VideoGrid.vue'
-import { playInNewWindowItem, type VideoMenuItem } from '../../components/videoMenu'
-import { useFavoriteMenuItem } from '../favorites/store'
-import { useWatchedMenuItem, useWatchProgress } from '../history/progress'
+import { useVideoMenu } from '../../components/videoMenuItems'
+import { useWatchProgress } from '../history/progress'
 import NameDialog from './NameDialog.vue'
-import { addToPlaylistItem, errorMessage, playlistDetails, useChange, usePlaylists } from './store'
+import { errorMessage, playlistDetails, useChange, usePlaylists } from './store'
 import { historyVideoOf, listedOwn, listedYoutube, type ListedVideo } from './videos'
 
 /**
@@ -30,8 +29,7 @@ const route = useRoute()
 const router = useRouter()
 const { playlists, loaded: playlistsLoaded, changes, savedIds } = usePlaylists()
 const { progressOf } = useWatchProgress()
-const { watchedItem } = useWatchedMenuItem()
-const { favoriteItem } = useFavoriteMenuItem()
+const { menuItems } = useVideoMenu()
 const renameDialog = useTemplateRef<InstanceType<typeof NameDialog>>('renameDialog')
 const deleteDialog = useTemplateRef<InstanceType<typeof ConfirmClearDialog>>('deleteDialog')
 
@@ -144,11 +142,6 @@ function more(): void {
   } else if (continuation.value && !loading.value) {
     void load(true)
   }
-}
-
-function menuItems(video: ListedVideo): VideoMenuItem[] {
-  const details = historyVideoOf(video)
-  return [playInNewWindowItem(video.videoId, video.short, undefined, playlistId.value), watchedItem(details), favoriteItem(details), addToPlaylistItem(details)]
 }
 
 /** A move steps over the videos the page hides, so the video changes places with the next one that shows. */
@@ -273,7 +266,7 @@ function toggleSaved(): void {
           :channel-name="video.channelName"
           :channel-avatar="video.channelAvatar"
           :details="[`${index + 1}`, ...video.details]"
-          :menu-items="menuItems(video)"
+          :menu-items="menuItems(historyVideoOf(video), playlistId)"
           :short="video.short"
           :list="playlistId"
         >

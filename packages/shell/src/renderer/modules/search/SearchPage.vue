@@ -10,10 +10,9 @@ import VideoCard from '../../components/VideoCard.vue'
 import VideoGrid from '../../components/VideoGrid.vue'
 import { cardBadge, cardDetails } from '../../components/videoCard'
 import { usePaging } from '../../components/paging'
-import type { VideoMenuItem } from '../../components/videoMenu'
+import { useVideoMenu } from '../../components/videoMenuItems'
 import { useWatchProgress } from '../history/progress'
 import PlaylistCard from '../playlists/PlaylistCard.vue'
-import { addToPlaylistItem } from '../playlists/store'
 import { savedVideo } from '../playlists/videos'
 import SubscribeButton from '../subscriptions/SubscribeButton.vue'
 import { useSubscriptions } from '../subscriptions/store'
@@ -43,13 +42,9 @@ const continuation = ref<string>()
 const loading = ref(false)
 const error = ref('')
 const { progressOf } = useWatchProgress()
+const { menuItems } = useVideoMenu()
 const { shown, hasMore, showMore } = usePaging(() => videos.value)
 let searchId = 0
-
-/** A found video's menu; a card of the Shorts row is saved as a short. */
-function menuItems(video: VideoResult, short = false): VideoMenuItem[] {
-  return [addToPlaylistItem(savedVideo(video, short))]
-}
 
 function currentQuery(): string {
   const q = route.query['q']
@@ -226,7 +221,7 @@ watch(searchRuns, () => {
             :channel-name="video.channelName"
             :channel-avatar="normalizeAvatar(video.channelAvatar)"
             :details="[video.viewsText, video.publishedText]"
-            :menu-items="menuItems(video, true)"
+            :menu-items="menuItems(savedVideo(video, true))"
             short
           />
         </li>
@@ -256,7 +251,7 @@ watch(searchRuns, () => {
             :channel-name="video.channelName"
             :channel-avatar="normalizeAvatar(video.channelAvatar)"
             :details="[video.viewsText, video.publishedText]"
-            :menu-items="menuItems(video)"
+            :menu-items="menuItems(savedVideo(video))"
           />
         </li>
       </VideoGrid>

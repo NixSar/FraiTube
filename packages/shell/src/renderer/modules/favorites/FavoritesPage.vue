@@ -7,15 +7,13 @@ import { settings } from '../../settings'
 import { usePaging } from '../../components/paging'
 import VideoCard from '../../components/VideoCard.vue'
 import VideoGrid from '../../components/VideoGrid.vue'
-import { playInNewWindowItem } from '../../components/videoMenu'
-import { useWatchedMenuItem, useWatchProgress } from '../history/progress'
-import { addToPlaylistItem } from '../playlists/store'
-import { useFavoriteMenuItem, useFavorites } from './store'
+import { useVideoMenu } from '../../components/videoMenuItems'
+import { useWatchProgress } from '../history/progress'
+import { useFavorites } from './store'
 
 /** The favorite videos, the last added first. */
 const { favorites, loaded } = useFavorites()
-const { favoriteItem } = useFavoriteMenuItem()
-const { watchedItem } = useWatchedMenuItem()
+const { menuItems } = useVideoMenu()
 const { progressOf } = useWatchProgress()
 /** The favorites shown: shorts only while Show Shorts is on. */
 const shownFavorites = computed(() => withoutHiddenShorts(favorites.value, shortsShown(settings[SettingKey.showShorts])))
@@ -58,7 +56,7 @@ onBeforeUnmount(() => {
           :channel-name="favorite.channelName"
           :channel-avatar="favorite.channelAvatar"
           :details="[`Added ${timeAgo(favorite.addedAt, now)}`]"
-          :menu-items="[playInNewWindowItem(favorite.videoId, favorite.short), watchedItem(favorite), favoriteItem(favorite), addToPlaylistItem(favorite)]"
+          :menu-items="menuItems(favorite)"
           :short="favorite.short"
         />
       </li>

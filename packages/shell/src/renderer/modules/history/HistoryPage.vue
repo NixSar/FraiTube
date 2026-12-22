@@ -7,16 +7,13 @@ import { settings } from '../../settings'
 import { usePaging } from '../../components/paging'
 import VideoCard from '../../components/VideoCard.vue'
 import VideoGrid from '../../components/VideoGrid.vue'
-import { playInNewWindowItem, type VideoMenuItem } from '../../components/videoMenu'
+import type { VideoMenuItem } from '../../components/videoMenu'
+import { useVideoMenu } from '../../components/videoMenuItems'
 import PageHeaderMenu from '../../components/PageHeaderMenu.vue'
 import ConfirmClearDialog from '../../components/ConfirmClearDialog.vue'
 import { historyClearWarning, historyEmptyText } from './clearHistory'
-import { useFavoriteMenuItem } from '../favorites/store'
-import { addToPlaylistItem } from '../playlists/store'
-import { useWatchedMenuItem } from './progress'
 
-const { watchedItem } = useWatchedMenuItem()
-const { favoriteItem } = useFavoriteMenuItem()
+const { menuItems } = useVideoMenu()
 const entries = ref<HistoryEntry[]>([])
 const loaded = ref(false)
 const error = ref('')
@@ -173,7 +170,7 @@ void reload()
           :channel-name="entry.channelName"
           :channel-avatar="entry.channelAvatar"
           :details="[`Watched ${timeAgo(entry.watchedAt, now)}`]"
-          :menu-items="[playInNewWindowItem(entry.videoId, entry.short), watchedItem(entry), favoriteItem(entry), addToPlaylistItem(entry)]"
+          :menu-items="menuItems(entry)"
           :short="entry.short"
         >
           <template #actions>

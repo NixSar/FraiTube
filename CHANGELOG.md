@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The videos under Perhaps This Next and in search results have the same menu as other videos: play in a new window, mark as watched, add to favorites and add to playlist.
+
 ## 1.2.5 - 2026-12-20
 
 - A video whose data cannot be fetched is asked for two more times. If that fails as well, the page shows "The video could not be loaded" with a "Try again" button.

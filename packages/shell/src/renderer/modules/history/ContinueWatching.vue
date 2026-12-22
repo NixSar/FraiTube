@@ -1,21 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { continueWatching, timeLeftText, videoThumbnail, watchedPercent, type HistoryEntry } from '../../../shared/history'
+import { continueWatching, timeLeftText, videoThumbnail, watchedPercent } from '../../../shared/history'
 import { SettingKey, shortsShown, withoutHiddenShorts } from '../../../shared/settings'
 import { settings } from '../../settings'
 import VideoMenu from '../../components/VideoMenu.vue'
-import { playInNewWindowItem, type VideoMenuItem } from '../../components/videoMenu'
-import { useFavoriteMenuItem } from '../favorites/store'
-import { addToPlaylistItem } from '../playlists/store'
-import { useHistoryEntries, useWatchedMenuItem } from './progress'
+import { useVideoMenu } from '../../components/videoMenuItems'
+import { useHistoryEntries } from './progress'
 
 /** The side column's list of videos last stopped partway, each opening where it stopped. */
 const entries = useHistoryEntries()
 /** Shorts show here only while Show Shorts is on. */
 const videos = computed(() =>
   continueWatching(withoutHiddenShorts([...entries.value.values()], shortsShown(settings[SettingKey.showShorts]))))
-const { watchedItem } = useWatchedMenuItem()
-const { favoriteItem } = useFavoriteMenuItem()
+const { menuItems } = useVideoMenu()
 
 /** Each video's menu, so right-clicking or long-pressing its row opens it. */
 const menus = new Map<string, InstanceType<typeof VideoMenu>>()
@@ -26,10 +23,6 @@ function setMenu(videoId: string, menu: unknown): void {
   } else {
     menus.delete(videoId)
   }
-}
-
-function menuItems(video: HistoryEntry): VideoMenuItem[] {
-  return [playInNewWindowItem(video.videoId, video.short), watchedItem(video), favoriteItem(video), addToPlaylistItem(video)]
 }
 </script>
 

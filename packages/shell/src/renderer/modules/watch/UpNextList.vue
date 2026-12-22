@@ -3,8 +3,8 @@ import { normalizeAvatar } from '@fraitube/subscriptions'
 import type { VideoResult } from '@fraitube/youtube/types'
 import VideoCard from '../../components/VideoCard.vue'
 import { cardBadge } from '../../components/videoCard'
+import { useVideoMenu } from '../../components/videoMenuItems'
 import { useWatchProgress } from '../history/progress'
-import { addToPlaylistItem } from '../playlists/store'
 import { savedVideo } from '../playlists/videos'
 
 /**
@@ -14,6 +14,7 @@ import { savedVideo } from '../playlists/videos'
 defineProps<{ videos: VideoResult[] }>()
 
 const { progressOf } = useWatchProgress()
+const { menuItems } = useVideoMenu()
 </script>
 
 <template>
@@ -39,7 +40,7 @@ const { progressOf } = useWatchProgress()
           :channel-name="video.channelName"
           :channel-avatar="normalizeAvatar(video.channelAvatar)"
           :details="[video.viewsText, video.publishedText]"
-          :menu-items="[addToPlaylistItem(savedVideo(video))]"
+          :menu-items="menuItems(savedVideo(video))"
         />
       </li>
     </ul>

@@ -10,11 +10,10 @@ import VideoCard from '../../components/VideoCard.vue'
 import VideoGrid from '../../components/VideoGrid.vue'
 import { cardBadge, cardDetails } from '../../components/videoCard'
 import { usePaging } from '../../components/paging'
-import { playInNewWindowItem, type VideoMenuItem } from '../../components/videoMenu'
-import { useFavoriteMenuItem } from '../favorites/store'
+import { useVideoMenu } from '../../components/videoMenuItems'
 import PlaylistCard from '../playlists/PlaylistCard.vue'
-import { addToPlaylistItem } from '../playlists/store'
-import { useWatchedMenuItem, useWatchProgress } from '../history/progress'
+import { savedVideo } from '../playlists/videos'
+import { useWatchProgress } from '../history/progress'
 import ChannelAvatar from './ChannelAvatar.vue'
 import SubscribeButton from './SubscribeButton.vue'
 import { useSubscriptions } from './store'
@@ -29,8 +28,7 @@ const loading = ref(false)
 const error = ref('')
 const loadId = ref(0)
 const { progressOf } = useWatchProgress()
-const { watchedItem } = useWatchedMenuItem()
-const { favoriteItem } = useFavoriteMenuItem()
+const { menuItems } = useVideoMenu()
 const showShorts = computed(() => shortsShown(settings[SettingKey.showShorts]))
 /** The videos shown: shorts only while Show Shorts is on. */
 const shownVideos = computed(() => (showShorts.value ? videos.value : videos.value.filter((video) => !video.isShort)))
@@ -50,19 +48,6 @@ const playlists = ref<PlaylistInfo[]>([])
 function currentTab(): ChannelTab {
   const tab = route.query['tab']
   return !currentQuery() && tabs.value.some((offered) => offered.value === tab) ? (tab as ChannelTab) : 'videos'
-}
-
-/** A channel video's menu; its length is not read here, so it is saved as 0. */
-function menuItems(video: VideoResult): VideoMenuItem[] {
-  const details = {
-    videoId: video.id,
-    title: video.title,
-    channelId: video.channelId,
-    channelName: video.channelName,
-    durationSeconds: 0,
-    ...(video.isShort ? { short: true } : {})
-  }
-  return [playInNewWindowItem(video.id, video.isShort), watchedItem(details), favoriteItem(details), addToPlaylistItem(details)]
 }
 
 function currentChannelId(): string {
@@ -227,7 +212,7 @@ watch(() => [route.params['channelId'], route.query['q'], currentTab()], () => {
           :channel-name="video.channelName"
           :channel-avatar="channel?.avatar"
           :details="[video.viewsText, video.publishedText]"
-          :menu-items="menuItems(video)"
+          :menu-items="menuItems(savedVideo(video))"
           :short="video.isShort"
         />
       </li>
