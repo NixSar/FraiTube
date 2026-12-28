@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { formatClock } from '../../../shared/history'
 import AppIcon from '../../components/AppIcon.vue'
 import { controls, historyVideoOf, playback, reloadVideo } from './nowPlaying'
 import { embedLink, watchLink } from './shareLinks'
+import { useFavoriteStar } from '../favorites/store'
 import { videoToAdd } from '../playlists/store'
 
 const props = defineProps<{ videoId: string }>()
@@ -29,12 +30,15 @@ let copyNoticeTimer: ReturnType<typeof setTimeout> | undefined
 const share = useTemplateRef<HTMLDivElement>('share')
 const menu = useTemplateRef<HTMLDivElement>('menu')
 
+const { favoriteStar } = useFavoriteStar()
+
+/** The playing video as favorites and playlists save it, once YouTube has sent its data. */
+const video = computed(() => (playback.value?.videoId === props.videoId ? historyVideoOf(playback.value) : undefined))
+const star = computed(() => video.value && favoriteStar(video.value))
+
 /** Opens the dialog that adds the playing video to one of the user's own playlists. */
 function addToPlaylist(): void {
-  const video = playback.value
-  if (video) {
-    videoToAdd.value = historyVideoOf(video)
-  }
+  videoToAdd.value = video.value
 }
 
 function link(kind: LinkKind): string {
@@ -123,7 +127,17 @@ onBeforeUnmount(() => {
     <AppIcon name="reload" />
   </button>
   <button
-    v-if="playback?.videoId === videoId"
+    v-if="star"
+    type="button"
+    class="action icon"
+    :aria-label="star.label"
+    :title="star.label"
+    @click="star.run"
+  >
+    <AppIcon :name="star.icon" />
+  </button>
+  <button
+    v-if="video"
     type="button"
     class="action icon"
     aria-label="Add to playlist"

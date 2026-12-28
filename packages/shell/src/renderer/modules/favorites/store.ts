@@ -1,6 +1,7 @@
 import { computed, shallowRef, type ComputedRef, type ShallowRef } from 'vue'
 import type { Favorite } from '../../../shared/favorites'
 import type { HistoryVideo } from '../../../shared/history'
+import type { IconName } from '../../components/icons'
 import type { VideoMenuItem } from '../../components/videoMenu'
 
 /** The favorites, the last added first, shared by every page in this window and kept current. */
@@ -53,5 +54,13 @@ export function useFavoriteMenuItem(): { favoriteItem: (video: HistoryVideo) => 
         run: () => void (action.add ? window.fraitube.addFavorite(video) : window.fraitube.removeFavorite(video.videoId)).catch(() => undefined)
       }
     }
+  }
+}
+
+/** The star of a playing video: filled once the video is a favorite, with the menu item's name and action. */
+export function useFavoriteStar(): { favoriteStar: (video: HistoryVideo) => VideoMenuItem & { icon: IconName } } {
+  const { favoriteItem } = useFavoriteMenuItem()
+  return {
+    favoriteStar: (video) => ({ ...favoriteItem(video), icon: favoriteIds.value.has(video.videoId) ? 'favorited' : 'favorites' })
   }
 }

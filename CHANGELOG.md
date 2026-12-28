@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- A star under the playing video adds it to the favorites, and removes it again.
+- A video YouTube refuses is no longer saved to a playlist or the history without its title.
+
 ## 1.2.6 - 2026-12-22
 
 - The videos under Perhaps This Next and in search results have the same menu as other videos: play in a new window, mark as watched, add to favorites and add to playlist.

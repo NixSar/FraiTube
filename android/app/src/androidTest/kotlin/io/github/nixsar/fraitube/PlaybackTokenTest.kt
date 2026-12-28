@@ -14,6 +14,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
+/** The video played first: a night walk through a busy city, in 4K. */
+private const val FIRST_VIDEO = "SiryvrStb8E"
+
 /**
  * Plays five videos from YouTube, muted, and counts the playback tokens YouTube rejects. It needs
  * the internet, and it passes only when every video plays and no token is rejected.
@@ -62,8 +65,11 @@ class PlaybackTokenTest {
                   const original = api.refreshPoToken
                   window.__test = { rejected: 0, limited: 0, ids: '', error: '' }
                   try { api.refreshPoToken = (...args) => { window.__test.rejected += 1; return original.apply(api, args) } } catch (error) { /* reported below */ }
-                  api.search({ query: 'mountain river nature', filter: 'videos' }).then(
-                    (found) => { window.__test.ids = found.videos.filter((video) => !video.isLive).slice(0, 5).map((video) => video.id).join(',') },
+                  api.search({ query: '4K city walk', filter: 'videos' }).then(
+                    (found) => {
+                      const others = found.videos.map((video) => video.isLive ? '' : video.id).filter((id) => id && id !== '$FIRST_VIDEO')
+                      window.__test.ids = ['$FIRST_VIDEO', ...others.slice(0, 4)].join(',')
+                    },
                     (error) => { window.__test.error = String(error) }
                   )
                   return api.refreshPoToken !== original ? 'wrapped' : 'not wrapped'

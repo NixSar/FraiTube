@@ -9,6 +9,9 @@ function circle(x: number, y: number, r: number): string {
   return `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0`
 }
 
+/** The favorites star, drawn as a line, and filled for a video that is a favorite. */
+const STAR = 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z'
+
 /** The app's icons: simple line drawings, drawn in the current text color. */
 export const ICONS = {
   subscriptions: [
@@ -16,7 +19,11 @@ export const ICONS = {
     { d: 'M10 9l5 3-5 3z', fill: true }
   ],
   favorites: [
-    { d: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8-5.2-2.7-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z' }
+    { d: STAR }
+  ],
+  favorited: [
+    { d: STAR },
+    { d: STAR, fill: true }
   ],
   playlists: [
     { d: 'M4 6h12M4 11h12M4 16h7' },

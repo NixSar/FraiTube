@@ -53,7 +53,7 @@ describe('a video opened as a short', () => {
   }
 
   it('is saved with the short mark by the player when it starts', () => {
-    expect(historyVideoOf(playing('shortaaaaa1')).short).toBeUndefined()
+    expect(historyVideoOf(playing('shortaaaaa1'))?.short).toBeUndefined()
     stubBridge(() => new Promise(() => undefined))
     const recordHistory = vi.fn(() => Promise.resolve())
     Object.assign(window.fraitube, { recordHistory })
@@ -81,6 +81,44 @@ describe('a video opened as a short', () => {
     expect(recordHistory).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ videoId: 'shortaaaaa2', short: true }))
     markShort('shortaaaaa2')
     expect(recordHistory).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a video to save', () => {
+  const played = { videoId: 'normalaaaa1', status: 'OK', title: 'A video', channelId: 'UCabcdefghijklmnopqrstuv', author: 'A channel', about: { channelIcon: '' }, durationSeconds: 60 } as VideoPlayback
+
+  /** YouTube's bot check: the answer names no title, channel or length. */
+  function refused(videoId: string): VideoPlayback {
+    return { ...played, videoId, status: 'LOGIN_REQUIRED', title: '', channelId: '', author: '', durationSeconds: 0 }
+  }
+
+  it('has its title, channel and length', () => {
+    expect(historyVideoOf(played)).toEqual({
+      videoId: 'normalaaaa1',
+      title: 'A video',
+      channelId: 'UCabcdefghijklmnopqrstuv',
+      channelName: 'A channel',
+      channelAvatar: '',
+      durationSeconds: 60
+    })
+  })
+
+  it('is none while YouTube refuses the video and sends no title', () => {
+    expect(historyVideoOf(refused('refusedaaa1'))).toBeUndefined()
+  })
+
+  it('is given for a video that cannot play but has a title', () => {
+    expect(historyVideoOf({ ...played, status: 'UNPLAYABLE' })).toMatchObject({ title: 'A video', channelName: 'A channel' })
+  })
+
+  it('is not written to the history when a refused video is opened as a short', async () => {
+    stubBridge((videoId) => Promise.resolve(refused(videoId)))
+    const recordHistory = vi.fn(() => Promise.resolve())
+    Object.assign(window.fraitube, { recordHistory })
+    await openVideo('refusedaaa2')
+    markShort('refusedaaa2')
+    expect(playback.value?.videoId).toBe('refusedaaa2')
+    expect(recordHistory).not.toHaveBeenCalled()
   })
 })
 

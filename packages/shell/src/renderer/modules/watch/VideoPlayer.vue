@@ -405,8 +405,12 @@ function applySegments(element: HTMLVideoElement): void {
 
 /** Records the video in the history and returns where it starts. */
 async function startPosition(playback: VideoPlayback): Promise<number> {
+  const video = historyVideoOf(playback)
+  if (!video) {
+    return 0
+  }
   try {
-    const entry = await window.fraitube.recordHistory(historyVideoOf(playback))
+    const entry = await window.fraitube.recordHistory(video)
     return resumeEnabled() && !playback.isLive ? resumeSeconds(entry.positionSeconds, playback.durationSeconds) : 0
   } catch {
     return 0

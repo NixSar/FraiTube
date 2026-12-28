@@ -1,10 +1,11 @@
 import { mkdirSync, rmSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createFavoritesStore, favoritesSchema } from '../../packages/shell/src/main/favoritesStore'
-import { favoriteAction } from '../../packages/shell/src/renderer/modules/favorites/store'
-import { isFavorite } from '../../packages/shell/src/shared/favorites'
+import { favoriteAction, useFavoriteStar } from '../../packages/shell/src/renderer/modules/favorites/store'
+import { isFavorite, type Favorite } from '../../packages/shell/src/shared/favorites'
+import type { HistoryVideo } from '../../packages/shell/src/shared/history'
 import { openStorage, type Storage } from '../../packages/storage/src/index'
 import { TEST_DATA_DIR } from '../paths'
 
@@ -98,5 +99,42 @@ describe('favoriteAction', () => {
   it('offers adding a video that is not a favorite, and removing one that is', () => {
     expect(favoriteAction(false)).toEqual({ label: 'Add to favorites', add: true })
     expect(favoriteAction(true)).toEqual({ label: 'Remove from favorites', add: false })
+  })
+})
+
+describe('useFavoriteStar', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('is an outline that adds the video, and once it is a favorite, filled and removes it', async () => {
+    let saved: Favorite[] = []
+    let announce = (): void => undefined
+    vi.stubGlobal('window', {
+      fraitube: {
+        listFavorites: () => Promise.resolve(saved),
+        onFavoritesChanged: (listener: () => void) => {
+          announce = listener
+        },
+        addFavorite: (video: HistoryVideo) => {
+          saved = [{ ...video, addedAt: 1 }]
+          announce()
+          return Promise.resolve()
+        },
+        removeFavorite: (videoId: string) => {
+          saved = saved.filter((favorite) => favorite.videoId !== videoId)
+          announce()
+          return Promise.resolve()
+        }
+      }
+    })
+    const { favoriteStar } = useFavoriteStar()
+    expect(favoriteStar(hwNews)).toMatchObject({ icon: 'favorites', label: 'Add to favorites' })
+    favoriteStar(hwNews).run()
+    await vi.waitFor(() => expect(favoriteStar(hwNews)).toMatchObject({ icon: 'favorited', label: 'Remove from favorites' }))
+    expect(favoriteStar(ramAltman).icon).toBe('favorites')
+    favoriteStar(hwNews).run()
+    await vi.waitFor(() => expect(favoriteStar(hwNews).icon).toBe('favorites'))
+    expect(saved).toEqual([])
   })
 })

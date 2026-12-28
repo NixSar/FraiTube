@@ -68,9 +68,10 @@ export function markShort(videoId: string): void {
   }
   shortVideos.add(videoId)
   const playing = playback.value
-  if (playing?.videoId === videoId) {
+  const video = playing?.videoId === videoId ? historyVideoOf(playing) : undefined
+  if (video) {
     // When saving fails, the video keeps its entry without the mark.
-    window.fraitube.recordHistory(historyVideoOf(playing)).catch(() => undefined)
+    window.fraitube.recordHistory(video).catch(() => undefined)
   }
 }
 
@@ -79,8 +80,14 @@ export function isMarkedShort(videoId: string): boolean {
   return shortVideos.has(videoId)
 }
 
-/** A video as the history saves it, marked as a short when it was opened as one in this window. */
-export function historyVideoOf(video: VideoPlayback): HistoryVideo {
+/**
+ * A video as the history, favorites and playlists save it, marked as a short when it was opened as
+ * one in this window. None for a video YouTube refuses, whose answer names no title.
+ */
+export function historyVideoOf(video: VideoPlayback): HistoryVideo | undefined {
+  if (!video.title) {
+    return undefined
+  }
   return {
     videoId: video.videoId,
     title: video.title.slice(0, MAX_HISTORY_TITLE_LENGTH),
