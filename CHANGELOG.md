@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.8 - 2026-12-29
 
 - Desktop: videos play without short bursts of skipped frames.
 - A video keeps playing while it changes to another quality.

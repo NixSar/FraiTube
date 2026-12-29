@@ -1,7 +1,7 @@
 {
   "name": "fraitube",
-  "version": "1.2.7",
-  "androidVersionCode": 1002007,
+  "version": "1.2.8",
+  "androidVersionCode": 1002008,
   "description": "An app for watching YouTube videos on Windows, Linux and Android, without an account and in sync between your devices.",
   "private": true,
   "type": "module",
