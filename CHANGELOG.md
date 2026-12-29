@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.7 - 2026-12-29
 
 - A star under the playing video adds it to the favorites, and removes it again.
 - A video YouTube refuses is no longer saved to a playlist or the history without its title.
