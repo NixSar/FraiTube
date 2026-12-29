@@ -45,6 +45,7 @@
   ul { padding-left: 22px; }
   li { margin-bottom: 6px; }
   a { color: var(--accent); }
+  nav { margin: 0 0 16px; color: var(--muted); }
   .lead { font-size: 1.2rem; color: var(--muted); }
   .lead strong { color: var(--text); }
   .button {
@@ -103,6 +104,14 @@
 
 <header>
   <h1>FraiTube</h1>
+  <nav aria-label="Sections">
+    <a href="#download">Download</a> ·
+    <a href="#features">Features</a> ·
+    <a href="#sync">Sync</a> ·
+    <a href="#screenshots">Screenshots</a> ·
+    <a href="#privacy">Privacy</a> ·
+    <a href="#known-issues">Known issues</a>
+  </nav>
   <p class="lead"><strong>An app for watching YouTube videos on Windows, Linux and Android, without an account and in sync on all your devices.</strong> Your subscriptions, history, favorites, playlists and watch positions live on your own devices and follow you from one to the next.</p>
   <a class="button" href="https://github.com/NixSar/FraiTube/releases/latest">Download FraiTube</a>
   <img src="screenshots/new-videos.png" alt="New videos from your subscriptions, with the filter bar and Continue watching in the side column">
@@ -120,7 +129,7 @@
 </section>
 
 <section>
-  <h2>Sync across your devices</h2>
+  <h2 id="sync">Sync across your devices</h2>
   <p><strong>Pause a video on your computer and pick it up at the same second on your phone.</strong> Subscribe to a channel on one device and find its new videos on all of them.</p>
   <p>FraiTube syncs your <strong>subscriptions, history, watch positions, favorites, playlists, search history and settings</strong>. The sync files go where you choose, to a <strong>shared folder</strong> kept by Syncthing or a cloud service, a <strong>WebDAV</strong> address such as a Nextcloud account or a home server, or <strong>any cloud storage through rclone</strong>.</p>
   <p>Once that place is set, FraiTube syncs when it starts, every 5 to 60 minutes while it is open, when you close it, or manually.</p>
@@ -128,7 +137,7 @@
 </section>
 
 <section>
-  <h2>Features</h2>
+  <h2 id="features">Features</h2>
   <ul>
     <li><strong>Sync across all your devices</strong> through a shared folder, WebDAV or rclone.</li>
     <li><strong>Search and watch</strong>, with chapters, frame previews on the timeline and <strong>SponsorBlock</strong> segment skipping.</li>
@@ -148,7 +157,7 @@
 </section>
 
 <section>
-  <h2>Screenshots</h2>
+  <h2 id="screenshots">Screenshots</h2>
   <img src="screenshots/watch.png" alt="A video playing" loading="lazy">
   <div class="shots">
     <figure><img src="screenshots/subscriptions.png" alt="Subscriptions" loading="lazy"><figcaption>Subscriptions</figcaption></figure>
@@ -159,14 +168,28 @@
 </section>
 
 <section>
-  <h2>Privacy</h2>
+  <h2 id="privacy">Privacy</h2>
   <p>FraiTube connects to YouTube's and Google's servers to find and play videos, to the SponsorBlock server when you turn SponsorBlock on, and to GitHub to check for a newer version when it starts and on its About page; "Check for updates when FraiTube starts" in Settings turns off the check on start. While you type in the search box, the typed text goes to YouTube's suggestion service; "Suggest searches while typing" in Settings turns this off, and then nothing you type leaves FraiTube until you search.</p>
   <p>It has no account, no tracking and no usage reports. Your subscriptions, history and settings stay on your computers and in the sync folder, WebDAV address or rclone remote you choose.</p>
   <p>The Android app asks GitHub only when you press "Check for updates" on its About page, or when it starts if you turn on "Check for updates when FraiTube starts" in its Settings, which is off on the phone by default; it downloads a new version from GitHub only after you agree.</p>
 </section>
 
 <section>
-  <h2>Download</h2>
+  <h2 id="known-issues">Known issues and limitations</h2>
+  <p>YouTube limits apps like FraiTube. FraiTube works around these limits as much as it can, but some cannot be avoided.</p>
+  <ul>
+    <li><strong>Bot check</strong>: YouTube sometimes asks you to "Sign in to confirm you're not a bot" instead of playing the video. This happens more often in the Android app. FraiTube tries again by itself. If the message stays, try again later.</li>
+    <li><strong>VPN</strong>: YouTube often blocks VPN connections. If videos don't play, switch to another VPN server or turn the VPN off.</li>
+    <li><strong>Skipping</strong>: YouTube makes FraiTube wait before it sends a new part of the video. Skipping ahead or back can take 10 seconds or more.</li>
+  </ul>
+  <p>One limitation is our own choice:</p>
+  <ul>
+    <li><strong>Picture-in-picture</strong>: FraiTube opens picture-in-picture as a full player on your computer, with the same subtitles, controls and SponsorBlock skipping as the main window. The video has to load again there, so opening and closing it takes a few seconds.</li>
+  </ul>
+</section>
+
+<section>
+  <h2 id="download">Download</h2>
   <p>Get the latest version from the <a href="https://github.com/NixSar/FraiTube/releases/latest">Releases page</a>.</p>
   <ul>
     <li>On <strong>Windows</strong>, download <code>FraiTube-&lt;version&gt;-setup.exe</code>, or <code>FraiTube-&lt;version&gt;-setup-arm64.exe</code> for a Windows on ARM computer, and run it. The installer is not signed, so Windows SmartScreen may show "Windows protected your PC"; click "More info", then "Run anyway".</li>

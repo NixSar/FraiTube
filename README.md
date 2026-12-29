@@ -1,5 +1,7 @@
 # FraiTube
 
+[Download](https://github.com/NixSar/FraiTube#download) · [Features](https://github.com/NixSar/FraiTube#features) · [Sync](https://github.com/NixSar/FraiTube#sync-across-your-devices) · [Android](https://github.com/NixSar/FraiTube#android) · [Screenshots](https://github.com/NixSar/FraiTube#screenshots) · [Privacy](https://github.com/NixSar/FraiTube#privacy) · [Known issues](https://github.com/NixSar/FraiTube#known-issues-and-limitations)
+
 **FraiTube is an app for watching YouTube videos on Windows, Linux and Android, without an account and in sync on all your devices.** Your subscriptions, history, favorites, playlists and watch positions live on your own devices and follow you from one to the next.
 
 **[Download FraiTube for Windows, Linux and Android](https://github.com/NixSar/FraiTube/releases/latest)**
@@ -57,6 +59,18 @@ The developer uses it as their primary way to watch YouTube, so you can rest ass
 FraiTube connects to YouTube's and Google's servers to find and play videos, to the SponsorBlock server when you turn SponsorBlock on, and to GitHub to check for a newer version when it starts and on its About page; "Check for updates when FraiTube starts" in Settings turns off the check on start. While you type in the search box, the typed text goes to YouTube's suggestion service; "Suggest searches while typing" in Settings turns this off, and then nothing you type leaves FraiTube until you search. It has no account, no tracking and no usage reports. Your subscriptions, history and settings stay on your computers and in the sync folder, WebDAV address or rclone remote you choose. The Android app asks GitHub only when you press "Check for updates" on its About page, or when it starts if you turn on "Check for updates when FraiTube starts" in its Settings, which is off on the phone by default; it downloads a new version from GitHub only after you agree.
 
 "Verbose logging", under Debugging at the end of Settings, is off unless you turn it on, and warns you first. While it is on, a banner on every page says so, and FraiTube writes what it does into a log file on your device: the videos you open, your searches, the channels you visit and every request to YouTube with its answer and timing. Passwords and playback tokens are left out. The app never sends the log anywhere; the file is in the `logs` folder of FraiTube's data folder on a computer, and in the app's own storage on a phone, where "Save a copy of the log" gets it out. It holds at most 20 MB, and "Delete log" removes it.
+
+## Known issues and limitations
+
+YouTube limits apps like FraiTube. FraiTube works around these limits as much as it can, but some cannot be avoided.
+
+- **Bot check**: YouTube sometimes asks you to "Sign in to confirm you're not a bot" instead of playing the video. This happens more often in the Android app. FraiTube tries again by itself. If the message stays, try again later.
+- **VPN**: YouTube often blocks VPN connections. If videos don't play, switch to another VPN server or turn the VPN off.
+- **Skipping**: YouTube makes FraiTube wait before it sends a new part of the video. Skipping ahead or back can take 10 seconds or more.
+
+One limitation is our own choice:
+
+- **Picture-in-picture**: FraiTube opens picture-in-picture as a full player on your computer, with the same subtitles, controls and SponsorBlock skipping as the main window. The video has to load again there, so opening and closing it takes a few seconds.
 
 ## Download
 
