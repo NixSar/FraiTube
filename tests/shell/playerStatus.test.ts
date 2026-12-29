@@ -9,7 +9,8 @@ describe('player status', () => {
     expect(playerStatusText({ ...playing, startingAt: 0 })).toBe('Starting video')
     expect(playerStatusText({ ...playing, startingAt: 754.6 })).toBe('Starting at 12:34')
     expect(playerStatusText({ ...playing, buffering: true })).toBe('Buffering')
-    expect(playerStatusText({ ...playing, switchingTo: '1080p' })).toBe('Switching to 1080p')
+    expect(playerStatusText({ ...playing, switchingTo: '1080p' })).toBe('')
+    expect(playerStatusText({ ...playing, switchingTo: '1080p', buffering: true })).toBe('Switching to 1080p')
     expect(playerStatusText({ ...playing, reconnecting: true })).toBe('Reconnecting')
   })
 

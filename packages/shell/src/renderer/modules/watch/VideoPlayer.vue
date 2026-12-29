@@ -45,6 +45,7 @@ import { log, logFailure } from '../../log'
 import { bridgeFetch } from '../../net'
 import { bufferedForHandOver, HAND_OVER_WAIT_MS } from './handOver'
 import { historyVideoOf, markTroubled, type VideoSteps } from './nowPlaying'
+import { createQualityChoice } from './qualityChoice'
 import { startingSubtitleTrack } from './subtitleStart'
 import { setSetting, settings } from '../../settings'
 import { playerStatusText, STOPPED_MESSAGE, TROUBLED_AFTER_MS } from './playerStatus'
@@ -108,7 +109,6 @@ const seekBar = useTemplateRef<HTMLDivElement>('seekBar')
 const error = ref('')
 const paused = ref(true)
 const buffering = ref(false)
-const reloading = ref(false)
 /** True while a stopped video reconnects. */
 const reconnecting = ref(false)
 /** True once a video that stood still for too long was stopped, until it is played again. */
@@ -125,7 +125,7 @@ const status = computed(() => playerStatusText({
   limited: limited.value,
   switchingTo: switchingTo.value,
   startingAt: startingAt.value,
-  buffering: buffering.value || reloading.value
+  buffering: buffering.value
 }))
 const currentTime = ref(0)
 const bufferedEnd = ref(0)
@@ -176,8 +176,6 @@ let formats: SabrFormat[] = []
 let audioFormat: SabrFormat | undefined
 let loadId = 0
 let recovering = false
-/** True while a quality switch or recovery holds the video paused and plays it again afterwards. */
-let resumeAfterReload = false
 /** Tries to reconnect made since the last calm minute, which set the wait before the next try. */
 let reconnectAttempt = 0
 /** When the video last stopped or failed to reconnect. */
@@ -390,7 +388,7 @@ function undoSkip(): void {
 
 /** Skips a Skip segment the playhead entered, to exactly its end, and mutes during mute segments. */
 function applySegments(element: HTMLVideoElement): void {
-  if (!element.paused && !element.seeking && !reloading.value) {
+  if (!element.paused && !element.seeking) {
     const segment = segmentToSkip(segments.value, element.currentTime, segmentModes.value, undoneSegments)
     if (segment) {
       element.currentTime = segment.end
@@ -493,49 +491,35 @@ function startVideo(startSeconds: number): void {
   }
 }
 
-/**
- * Moves to the quality the current choice asks for. The video holds its last picture, paused with a
- * loading sign, and carries on at exactly the same position once the new quality is there.
- */
-async function applyQuality(): Promise<void> {
-  const element = videoElement.value
-  const videoFormat = wantedVideoFormat()
-  if (!player || !element || recovering || stopped.value || !videoFormat || qualityHeight(videoFormat) === playingHeight.value) {
-    return
+/** Moves to the quality the current choice asks for. The video plays on in its old quality until the new one is there. */
+const qualitySwitch = createQualityChoice({
+  wanted: () => {
+    const videoFormat = player && wantedVideoFormat()
+    return videoFormat && qualityHeight(videoFormat)
+  },
+  playing: () => playingHeight.value,
+  switchTo: switchQuality,
+  onSwitching: (height) => {
+    switchingTo.value = height === undefined ? '' : qualities.value.find((quality) => quality.height === height)?.label ?? `${height}p`
   }
-  const source = buildSource(videoFormat)
-  if (!source) {
+})
+
+async function switchQuality(height: number): Promise<void> {
+  const source = buildSource(wantedVideoFormat())
+  if (!player || !source) {
     return
   }
   const id = loadId
-  const wasPlaying = !element.paused || (reloading.value && resumeAfterReload)
-  element.pause()
-  const position = element.currentTime
-  const height = qualityHeight(videoFormat)
   playingHeight.value = height
-  switchingTo.value = qualities.value.find((quality) => quality.height === height)?.label ?? `${height}p`
-  reloading.value = true
-  resumeAfterReload = wasPlaying
   const switchStarted = Date.now()
   log('info', 'player', `Switching ${props.playback.videoId} to ${height}p at ${playheadText()}`)
   try {
-    await player.switchSource(source, position)
+    await player.switchSource(source)
     log('debug', 'player', `Switched to ${height}p in ${Date.now() - switchStarted} ms`)
-    if (id === loadId && wasPlaying) {
-      void element.play().catch(() => undefined)
-    }
   } catch (cause) {
     logFailure('player', `Switching to ${height}p failed after ${Date.now() - switchStarted} ms`, cause)
     if (id === loadId) {
-      void recover(wasPlaying)
-    }
-  } finally {
-    if (id === loadId) {
-      switchingTo.value = ''
-      if (!recovering) {
-        reloading.value = false
-        resumeAfterReload = false
-      }
+      void recover()
     }
   }
 }
@@ -560,7 +544,7 @@ function onWaiting(): void {
   log('debug', 'player', `Waiting for data at ${playheadText()}, ${bufferedAheadText()} buffered ahead`)
 }
 
-/** Fetches fresh playback data and carries the player on with it, keeping what is buffered. */
+/** Fetches fresh playback data and carries the player on with it, keeping what is buffered unless the quality changes. */
 async function reconnect(id: number): Promise<void> {
   const fresh = await window.fraitube.getPlayback(props.playback.videoId, true)
   if (id !== loadId || !player) return
@@ -576,8 +560,10 @@ async function reconnect(id: number): Promise<void> {
   if (!videoFormat || !source) {
     throw new Error('No playable formats were found.')
   }
-  playingHeight.value = qualityHeight(videoFormat)
-  await player.resumeSource(source)
+  const height = qualityHeight(videoFormat)
+  const sameQuality = height === playingHeight.value
+  playingHeight.value = height
+  await (sameQuality ? player.resumeSource(source) : player.switchSource(source))
 }
 
 /**
@@ -585,21 +571,16 @@ async function reconnect(id: number): Promise<void> {
  * works or the video has stood still for too long (`checkStuck`). The video plays on through what it
  * has buffered and carries on from there, or from a position sought to meanwhile. Once it has to wait,
  * the last picture stays on screen with "Reconnecting", and fullscreen, volume, quality and subtitles
- * stay. `resume` plays a video that a failed quality switch left paused.
+ * stay. A quality picked meanwhile is switched to afterwards.
  */
-async function recover(resume?: boolean): Promise<void> {
-  const element = videoElement.value
-  if (recovering || stopped.value || !player || !element) {
+async function recover(): Promise<void> {
+  if (recovering || stopped.value || !player) {
     return
   }
   const id = loadId
   recovering = true
   reconnecting.value = true
-  reloading.value = false
-  resumeAfterReload = false
-  if (resume) {
-    void element.play().catch(() => undefined)
-  }
+  qualitySwitch.hold()
   if (Date.now() - lastTroubleAt > RECONNECT_CALM_MS) {
     reconnectAttempt = 0
   }
@@ -628,6 +609,7 @@ async function recover(resume?: boolean): Promise<void> {
     if (id === loadId) {
       recovering = false
       reconnecting.value = false
+      qualitySwitch.release()
     }
   }
 }
@@ -669,14 +651,11 @@ function reconnectStuck(): void {
   if (startingAt.value !== undefined) {
     return
   }
-  if (reloading.value) {
+  if (switchingTo.value) {
     // A quality switch whose data never came holds the player until it is ended.
-    const resume = resumeAfterReload
     player?.halt()
-    void recover(resume)
-  } else {
-    void recover()
   }
+  void recover()
 }
 
 /** Ends every try to get the video going. Its picture and place stay, and playing it again tries anew. */
@@ -687,10 +666,9 @@ function stopStuck(element: HTMLVideoElement): void {
   error.value = STOPPED_MESSAGE
   recovering = false
   reconnecting.value = false
-  reloading.value = false
-  resumeAfterReload = false
   buffering.value = false
-  switchingTo.value = ''
+  qualitySwitch.reset()
+  qualitySwitch.hold()
   player?.halt()
   element.pause()
 }
@@ -715,7 +693,7 @@ function onPlay(): void {
 function chooseQuality(value: string): void {
   qualityPicked = true
   qualityChoice.value = value === 'auto' ? 'auto' : Number(value)
-  void applyQuality()
+  qualitySwitch.apply()
 }
 
 /**
@@ -727,7 +705,7 @@ function applyDefaultQuality(): void {
     return
   }
   qualityChoice.value = defaultQualityChoice()
-  void applyQuality()
+  qualitySwitch.apply()
 }
 
 /** In auto quality, a bigger or smaller player switches quality once the size has settled. */
@@ -742,7 +720,7 @@ function onBoxResize(): void {
  */
 function applyAutoQuality(): void {
   if (qualityChoice.value === 'auto' && !props.offPage) {
-    void applyQuality()
+    qualitySwitch.apply()
   }
 }
 
@@ -811,12 +789,10 @@ async function load(): Promise<void> {
   player?.destroy()
   player = undefined
   recovering = false
-  reloading.value = false
   reconnecting.value = false
   limited.value = false
-  switchingTo.value = ''
+  qualitySwitch.reset()
   startingAt.value = undefined
-  resumeAfterReload = false
   reconnectAttempt = 0
   lastTroubleAt = 0
   error.value = ''
@@ -897,13 +873,10 @@ function seekBy(seconds: number): void {
 
 function pause(): void {
   videoElement.value?.pause()
-  resumeAfterReload = false
 }
 
-/** True while the video plays, or is held only for a quality switch or recovery and plays again afterwards. */
 function isPlaying(): boolean {
-  const element = videoElement.value
-  return element !== null && (!element.paused || (reloading.value && resumeAfterReload))
+  return videoElement.value?.paused === false
 }
 
 /** The exact second the video is at, read from the video itself rather than the last frame drawn. */
@@ -1435,9 +1408,15 @@ onBeforeUnmount(() => {
       </button>
     </div>
     <div
-      v-if="subtitleError || segmentsError"
+      v-if="subtitleError || segmentsError || (switchingTo && !status)"
       class="notices"
     >
+      <p
+        v-if="switchingTo && !status"
+        class="notice"
+      >
+        Switching to {{ switchingTo }}
+      </p>
       <p
         v-if="subtitleError"
         class="notice error"

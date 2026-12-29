@@ -3,6 +3,8 @@ import {
   createStallWatch,
   createStuckWatch,
   gapJump,
+  JOIN_AHEAD_SECONDS,
+  joinTime,
   RECONNECT_CALM_MS,
   RECONNECT_MAX_WAIT_MS,
   reconnectWaitMs,
@@ -99,18 +101,18 @@ describe('createStuckWatch', () => {
     return said
   }
 
-  it('asks for a reconnect once after 10 seconds without moving, and for a stop after 20', () => {
+  it('asks for a reconnect once after 15 seconds without moving, and for a stop after 30', () => {
     const clock = { now: 0 }
     const watch = createStuckWatch(() => clock.now)
     watch.look(4, true, false)
-    expect(standStill(watch, clock, 4, 20)).toEqual({ 10: 'reconnect', 20: 'stop' })
+    expect(standStill(watch, clock, 4, 30)).toEqual({ 15: 'reconnect', 30: 'stop' })
   })
 
   it('gives a video whose data has come 2 more seconds to move before the stop', () => {
     const clock = { now: 0 }
     const watch = createStuckWatch(() => clock.now)
     watch.look(4, true, false)
-    expect(standStill(watch, clock, 4, 22, true)).toEqual({ 10: 'reconnect', 22: 'stop' })
+    expect(standStill(watch, clock, 4, 32, true)).toEqual({ 15: 'reconnect', 32: 'stop' })
   })
 
   it('asks to jump a gap from 2 seconds on', () => {
@@ -127,13 +129,13 @@ describe('createStuckWatch', () => {
     const clock = { now: 0 }
     const watch = createStuckWatch(() => clock.now)
     watch.look(4, true, false)
-    expect(standStill(watch, clock, 4, 9.5)).toEqual({})
-    expect(standStill(watch, clock, 5, 10)).toEqual({})
+    expect(standStill(watch, clock, 4, 14.5)).toEqual({})
+    expect(standStill(watch, clock, 5, 15)).toEqual({})
     for (let looks = 0; looks < 100; looks++) {
       clock.now += 500
       expect(watch.look(5, false, false)).toBeUndefined()
     }
-    expect(standStill(watch, clock, 5, 9.5)).toEqual({})
+    expect(standStill(watch, clock, 5, 14.5)).toEqual({})
   })
 
   it('does not count the time the computer slept', () => {
@@ -217,6 +219,20 @@ describe('resumeStart', () => {
   it('starts at the playhead when a track holds nothing there', () => {
     expect(resumeStart(42, [60, undefined])).toBe(42)
     expect(resumeStart(42, [])).toBe(42)
+  })
+})
+
+describe('joinTime', () => {
+  const playing = { time: 100, loadedTo: 150, paused: false, durationSeconds: 600 }
+
+  it('joins a little ahead of the picture while the old quality plays on', () => {
+    expect(joinTime(playing)).toBe(100 + JOIN_AHEAD_SECONDS)
+  })
+
+  it('starts at the picture when the video is paused, near its end, or has too little loaded', () => {
+    expect(joinTime({ ...playing, paused: true })).toBe(100)
+    expect(joinTime({ ...playing, loadedTo: 109 })).toBe(100)
+    expect(joinTime({ ...playing, durationSeconds: 109 })).toBe(100)
   })
 })
 

@@ -63,10 +63,10 @@ export function createStallWatch(now: () => number = Date.now): StallWatch {
 
 /** A playing video that stands still this long jumps over a small gap in its data. */
 export const STUCK_JUMP_MS = 2000
-/** A playing video that stands still this long reconnects. */
-export const STUCK_RECONNECT_MS = 10_000
+/** A playing video that stands still this long reconnects. YouTube's own waits after a jump take up to about 11 seconds. */
+export const STUCK_RECONNECT_MS = 15_000
 /** A playing video that stands still this long stops. */
-export const STUCK_STOP_MS = 20_000
+export const STUCK_STOP_MS = 30_000
 /** How much longer it gets when data has come for its position, so it can start to move. */
 export const STUCK_READY_MS = 2000
 /** The widest gap, in seconds, that counts as small. */
@@ -170,6 +170,22 @@ export function resumeStart(playhead: number, bufferedEnds: (number | undefined)
     return playhead
   }
   return Math.min(...(bufferedEnds as number[]))
+}
+
+/** How far ahead of the picture a new quality joins, in seconds: about as long as its data takes to come. */
+export const JOIN_AHEAD_SECONDS = 8
+/** Data must be loaded this much further than that, in seconds, so the video never runs out before the join. */
+const JOIN_SPARE_SECONDS = 2
+
+/**
+ * Where the stream of a new quality starts: a little ahead of the picture while the old quality plays on
+ * up to there, or at the picture when the video is paused, near its end, or has too little loaded.
+ */
+export function joinTime(state: { time: number; loadedTo: number; paused: boolean; durationSeconds: number }): number {
+  const join = state.time + JOIN_AHEAD_SECONDS
+  const needed = join + JOIN_SPARE_SECONDS
+  const playsOn = !state.paused && state.loadedTo >= needed && state.durationSeconds >= needed
+  return playsOn ? join : state.time
 }
 
 /**

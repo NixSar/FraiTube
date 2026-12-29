@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Desktop: videos play without short bursts of skipped frames.
+- A video keeps playing while it changes to another quality.
+- A quality picked while a video reconnects is applied once the video is back.
+- A video that waits for data reconnects after 15 seconds instead of 10, and stops with "Try again" after 30 instead of 20.
 
 ## 1.2.7 - 2026-12-29
 

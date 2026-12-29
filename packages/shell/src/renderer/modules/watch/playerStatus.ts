@@ -27,7 +27,8 @@ export function playerStatusText(state: PlayerState): string {
   if (state.reconnecting) {
     return state.limited ? 'YouTube is limiting this connection, trying again' : 'Reconnecting'
   }
-  if (state.switchingTo) {
+  // The old quality plays on during a switch, so the switch is only what it waits for once that runs out.
+  if (state.switchingTo && state.buffering) {
     return `Switching to ${state.switchingTo}`
   }
   if (state.startingAt !== undefined) {
