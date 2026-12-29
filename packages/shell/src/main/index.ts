@@ -60,6 +60,9 @@ let syncedBeforeQuit = false
 
 app.userAgentFallback = withoutAppName(app.userAgentFallback)
 
+// Chromium draws a video only at about its own frame rate, which skips frames whenever the two drift apart.
+app.commandLine.appendSwitch('disable-features', 'OnBeginFrameThrottleVideo')
+
 /** Smallest part of a window, in pixels, that must be on a screen for a saved position to be reused. */
 const MIN_VISIBLE = 100
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Desktop: videos play without short bursts of skipped frames.
+
 ## 1.2.7 - 2026-12-29
 
 - A star under the playing video adds it to the favorites, and removes it again.
