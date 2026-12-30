@@ -6,6 +6,12 @@
 
 **[Download FraiTube for Windows, Linux and Android](https://github.com/NixSar/FraiTube/releases/latest)**
 
+On Windows (x64 and ARM), you can also install it with winget:
+
+```
+winget install NixSar.FraiTube
+```
+
 ![New videos from your subscriptions, with the filter bar and Continue watching in the side column](docs/screenshots/new-videos.png)
 
 ## Sync across your devices
@@ -76,7 +82,13 @@ One limitation is our own choice:
 
 Get the latest version from the [Releases page](https://github.com/NixSar/FraiTube/releases).
 
-- Windows: download `FraiTube-<version>-setup.exe`, or `FraiTube-<version>-setup-arm64.exe` for a Windows on ARM computer, and run it. The installer is not signed, so Windows SmartScreen may show "Windows protected your PC"; click "More info", then "Run anyway".
+- Windows: install it with winget:
+
+  ```
+  winget install NixSar.FraiTube
+  ```
+
+  Or download `FraiTube-<version>-setup.exe`, or `FraiTube-<version>-setup-arm64.exe` for a Windows on ARM computer, and run it. The installer is not signed, so Windows SmartScreen may show "Windows protected your PC"; click "More info", then "Run anyway".
 - Linux: download `FraiTube-<version>-x86_64.AppImage`, or `FraiTube-<version>-aarch64.AppImage` for an ARM64 computer, make it executable with `chmod +x FraiTube-*.AppImage` or in its file properties, and run it.
 - Android: download `FraiTube-<version>.apk` and open it. Android asks once to allow installing apps from your browser or file manager.
 
