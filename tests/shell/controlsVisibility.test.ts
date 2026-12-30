@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  AUDIO_BUTTON_WIDTH,
   CONTROL_PART_MIN_WIDTH,
   controlsHideDelay,
   createRevealingTouch,
   HIDE_CONTROLS_MS,
   nextMenuIndex,
   PAUSED_HIDE_MS,
+  playerMenuMaxHeight,
   shownControlParts,
-  subtitlesMenuMaxHeight,
   TOUCH_CLICK_MS,
   type ControlPart
 } from '../../packages/shell/src/renderer/modules/watch/controlsVisibility'
@@ -35,11 +36,16 @@ describe('controls hiding', () => {
   })
 })
 
-describe('subtitles menu', () => {
+describe('player menus', () => {
   it('stays inside the player, however tall, and never gets smaller than two items', () => {
-    expect(subtitlesMenuMaxHeight(1440)).toBeLessThan(1440)
-    expect(subtitlesMenuMaxHeight(360)).toBeLessThan(360)
-    expect(subtitlesMenuMaxHeight(60)).toBe(64)
+    expect(playerMenuMaxHeight(1440)).toBeLessThan(1440)
+    expect(playerMenuMaxHeight(360)).toBeLessThan(360)
+    expect(playerMenuMaxHeight(60)).toBe(64)
+  })
+
+  it('keeps a menu above a phone\'s 48 pixel buttons inside the player', () => {
+    // The menu opens 6 pixels above the button, and the button sits 8 pixels above the player's lower edge.
+    expect(playerMenuMaxHeight(265)).toBeLessThanOrEqual(265 - 48 - 8 - 6)
   })
 
   it('moves between items with the arrow keys, going round at the ends', () => {
@@ -102,8 +108,8 @@ describe('control bar parts', () => {
     expect(Object.values(shownControlParts(1200)).every(Boolean)).toBe(true)
   })
 
-  it('leaves out the chapter title, quality, time, PiP and subtitles in that order', () => {
-    expect(droppingOrder()).toEqual(['chapter', 'quality', 'time', 'pip', 'subtitles'])
+  it('leaves out the chapter title, quality, time, audio, PiP and subtitles in that order', () => {
+    expect(droppingOrder()).toEqual(['chapter', 'quality', 'time', 'audio', 'pip', 'subtitles'])
   })
 
   it('shows a part from exactly its narrowest width', () => {
@@ -111,6 +117,20 @@ describe('control bar parts', () => {
       expect(shownControlParts(width)[part]).toBe(true)
       expect(shownControlParts(width - 1)[part]).toBe(false)
     }
+  })
+
+  it('makes room for the audio button: the wider parts wait for that much more width', () => {
+    const { time, quality, audio, pip } = CONTROL_PART_MIN_WIDTH
+    expect(shownControlParts(time, true)).toMatchObject({ audio: true, time: false })
+    expect(shownControlParts(time + AUDIO_BUTTON_WIDTH, true).time).toBe(true)
+    expect(shownControlParts(quality, true).quality).toBe(false)
+    expect(shownControlParts(quality + AUDIO_BUTTON_WIDTH, true).quality).toBe(true)
+    expect(shownControlParts(audio - 1, true)).toMatchObject({ audio: false, pip: true })
+    expect(shownControlParts(pip, true).pip).toBe(true)
+  })
+
+  it('shows the audio button on the narrowest phones, 320 pixels wide', () => {
+    expect(shownControlParts(320, true)).toMatchObject({ audio: true, subtitles: true, pip: true, time: false })
   })
 })
 
@@ -122,7 +142,7 @@ describe('icons', () => {
   })
 
   it('has every player icon', () => {
-    for (const name of ['play', 'pause', 'volume', 'mute', 'subtitles', 'fullscreen', 'exitFullscreen', 'pip', 'close']) {
+    for (const name of ['play', 'pause', 'volume', 'mute', 'audio', 'subtitles', 'fullscreen', 'exitFullscreen', 'pip', 'close']) {
       expect(isIconName(name)).toBe(true)
     }
     expect(isIconName('missing')).toBe(false)

@@ -6,6 +6,7 @@ describe('withoutStart', () => {
     expect(withoutStart({ t: '120', cc: 'en' })).toEqual({})
     expect(withoutStart({ t: '120' })).toEqual({})
     expect(withoutStart({ cc: '' })).toEqual({})
+    expect(withoutStart({ audio: 'de.3' })).toEqual({})
   })
 
   it('keeps everything else in the query', () => {

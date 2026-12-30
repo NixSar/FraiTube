@@ -24,6 +24,7 @@ import {
   reloadVideo,
   returnFromPip,
   startSeconds,
+  startAudioTrack,
   startSubtitles,
   videoSteps
 } from '../../packages/shell/src/renderer/modules/watch/nowPlaying'
@@ -189,14 +190,14 @@ describe('the Previous and Next buttons on a phone\'s video', () => {
 })
 
 describe('handing a video to the PiP window', () => {
-  it('opens the PiP window at the exact second with the subtitle track, and keeps the video playing here', async () => {
+  it('opens the PiP window at the exact second with the subtitle track and language, and keeps the video playing here', async () => {
     stubBridge((videoId) => Promise.resolve(video(videoId)))
     const openPip = vi.fn()
     Object.assign(window.fraitube, { openPip })
     await openVideo('aaaaaaaaaaa')
-    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 347, playheadSeconds: () => 347.141, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => 'a.en' }
+    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 347, playheadSeconds: () => 347.141, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => 'a.en', audioTrackId: () => 'de.3' }
     expect(handOffToPip()).toBe(true)
-    expect(openPip).toHaveBeenCalledExactlyOnceWith('aaaaaaaaaaa', 347.141, 'a.en')
+    expect(openPip).toHaveBeenCalledExactlyOnceWith('aaaaaaaaaaa', 347.141, 'a.en', undefined, 'de.3')
     expect(handingOff.value).toBe(true)
     expect(playback.value?.videoId).toBe('aaaaaaaaaaa')
   })
@@ -206,11 +207,11 @@ describe('handing a video to the PiP window', () => {
     const openPip = vi.fn()
     Object.assign(window.fraitube, { openPip })
     await openVideo('aaaaaaaaaaa')
-    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 12, playheadSeconds: () => 12.5, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '' }
+    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 12, playheadSeconds: () => 12.5, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '', audioTrackId: () => '' }
     queue.value = { playlistId: 'PLabcdefghijklmnopqrstuvwxyz012345', title: 'Lectures', videos: [], loading: false, error: '' }
     try {
       expect(handOffToPip()).toBe(true)
-      expect(openPip).toHaveBeenCalledExactlyOnceWith('aaaaaaaaaaa', 12.5, '', 'PLabcdefghijklmnopqrstuvwxyz012345')
+      expect(openPip).toHaveBeenCalledExactlyOnceWith('aaaaaaaaaaa', 12.5, '', 'PLabcdefghijklmnopqrstuvwxyz012345', '')
     } finally {
       queue.value = undefined
     }
@@ -220,7 +221,7 @@ describe('handing a video to the PiP window', () => {
     stubBridge((videoId) => Promise.resolve(video(videoId)))
     Object.assign(window.fraitube, { openPip: vi.fn() })
     await openVideo('aaaaaaaaaaa')
-    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 10, playheadSeconds: () => 10, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '' }
+    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 10, playheadSeconds: () => 10, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '', audioTrackId: () => '' }
     vi.useFakeTimers()
     try {
       handOffToPip()
@@ -241,7 +242,7 @@ describe('handing a video to the PiP window', () => {
   it('stops the video playing on out of sight and gives its exact second once PiP takes over', async () => {
     stubBridge((videoId) => Promise.resolve(video(videoId)))
     await openVideo('aaaaaaaaaaa')
-    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 347, playheadSeconds: () => 347.141, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '' }
+    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 347, playheadSeconds: () => 347.141, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '', audioTrackId: () => '' }
     handingOff.value = true
     expect(playback.value).toBeDefined()
     expect(handOverNow()).toEqual({ seconds: 347.141, paused: false })
@@ -253,7 +254,7 @@ describe('handing a video to the PiP window', () => {
     stubBridge((videoId) => Promise.resolve(video(videoId)))
     Object.assign(window.fraitube, { openPip: vi.fn() })
     await openVideo('aaaaaaaaaaa')
-    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => false, currentTime: 720, playheadSeconds: () => 720, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '' }
+    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => false, currentTime: 720, playheadSeconds: () => 720, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '', audioTrackId: () => '' }
     expect(handOffToPip()).toBe(true)
     expect(handOverNow()).toEqual({ seconds: 720, paused: true })
   })
@@ -262,7 +263,7 @@ describe('handing a video to the PiP window', () => {
     stubBridge((videoId) => Promise.resolve(video(videoId)))
     Object.assign(window.fraitube, { openPip: vi.fn() })
     await openVideo('aaaaaaaaaaa')
-    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 10, playheadSeconds: () => 10, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '' }
+    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 10, playheadSeconds: () => 10, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '', audioTrackId: () => '' }
     vi.useFakeTimers()
     try {
       handOffToPip()
@@ -280,7 +281,7 @@ describe('handing a video to the PiP window', () => {
   it('gives nothing when no video is being handed over', async () => {
     stubBridge((videoId) => Promise.resolve(video(videoId)))
     await openVideo('aaaaaaaaaaa')
-    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 10, playheadSeconds: () => 10, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '' }
+    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 10, playheadSeconds: () => 10, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '', audioTrackId: () => '' }
     expect(handOverNow()).toBeUndefined()
     expect(playback.value?.videoId).toBe('aaaaaaaaaaa')
   })
@@ -313,6 +314,11 @@ describe('a video coming back from the PiP window', () => {
     expect(returnFromPip('aaaaaaaaaaa', 12, '')).toEqual({ t: '12', cc: '' })
   })
 
+  it('brings its language back to the watch page', () => {
+    stubBridge((videoId) => Promise.resolve(video(videoId)))
+    expect(returnFromPip('aaaaaaaaaaa', 12, '', 'de.3')).toEqual({ t: '12', cc: '', audio: 'de.3' })
+  })
+
   it('closes the PiP window and stops waiting when another video opens instead', async () => {
     const { closePip } = stubBridge((videoId) => Promise.resolve(video(videoId)))
     returnFromPip('aaaaaaaaaaa', 347, 'a.en')
@@ -325,7 +331,7 @@ describe('a video coming back from the PiP window', () => {
     const { closePip } = stubBridge((videoId) => Promise.resolve(video(videoId)))
     await openVideo('aaaaaaaaaaa')
     const seekTo = vi.fn()
-    controls.value = { seekTo, pause: vi.fn(), isPlaying: () => true, currentTime: 349, playheadSeconds: () => 349, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '' }
+    controls.value = { seekTo, pause: vi.fn(), isPlaying: () => true, currentTime: 349, playheadSeconds: () => 349, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '', audioTrackId: () => '' }
     handingOff.value = true
     expect(returnFromPip('aaaaaaaaaaa', 347, 'a.en')).toEqual({})
     expect(takingOver.value).toBe(false)
@@ -363,13 +369,24 @@ describe('openVideo', () => {
     expect(startSubtitles.value).toBeUndefined()
   })
 
+  it('starts a video back from PiP in its language, and the next video in its own', async () => {
+    stubBridge((videoId) => Promise.resolve(video(videoId)))
+    await openVideo('aaaaaaaaaaa', 347, 'a.en', 'de.3')
+    expect(startAudioTrack.value).toBe('de.3')
+    await openVideo('bbbbbbbbbbb')
+    expect(startAudioTrack.value).toBeUndefined()
+    await openVideo('aaaaaaaaaaa', 347, 'a.en', 'de.3')
+    closeVideo()
+    expect(startAudioTrack.value).toBeUndefined()
+  })
+
   it('keeps the video playing when its own watch page opens again, moving to a given second', async () => {
     const getPlayback = vi.fn((videoId: string) => Promise.resolve(video(videoId)))
     stubBridge(getPlayback)
     await openVideo('aaaaaaaaaaa')
     const playing = playback.value
     const seekTo = vi.fn()
-    controls.value = { seekTo, pause: vi.fn(), isPlaying: () => true, currentTime: 0, playheadSeconds: () => 0, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '' }
+    controls.value = { seekTo, pause: vi.fn(), isPlaying: () => true, currentTime: 0, playheadSeconds: () => 0, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => '', audioTrackId: () => '' }
     await openVideo('aaaaaaaaaaa')
     await openVideo('aaaaaaaaaaa', 120)
     expect(playback.value).toBe(playing)
@@ -461,12 +478,12 @@ describe('a video that waited long for data', () => {
 })
 
 describe('reloadVideo', () => {
-  it('loads the video afresh at the second it reached with its subtitle track, keeping its details', async () => {
+  it('loads the video afresh at the second it reached with its subtitle track and language, keeping its details', async () => {
     const getPlayback = vi.fn((videoId: string) => Promise.resolve(video(videoId)))
     stubBridge(getPlayback)
     await openVideo('aaaaaaaaaaa')
     const shown = details.value
-    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 1309, playheadSeconds: () => 1309.4, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => 'a.en' }
+    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => true, currentTime: 1309, playheadSeconds: () => 1309.4, takeOver: vi.fn(), hasEnded: () => false, canMoveToPip: () => true, subtitleTrackId: () => 'a.en', audioTrackId: () => 'de.3' }
     const first = playback.value
     const reloading = reloadVideo()
     expect(playback.value).toBeUndefined()
@@ -478,13 +495,14 @@ describe('reloadVideo', () => {
     expect(playback.value).not.toBe(first)
     expect(startSeconds.value).toBe(1309.4)
     expect(startSubtitles.value).toBe('a.en')
+    expect(startAudioTrack.value).toBe('de.3')
     expect(loadingVideo.value).toBe(false)
   })
 
   it('starts a video that has ended from the beginning', async () => {
     stubBridge((videoId) => Promise.resolve(video(videoId)))
     await openVideo('aaaaaaaaaaa')
-    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => false, currentTime: 600, playheadSeconds: () => 600, takeOver: vi.fn(), hasEnded: () => true, canMoveToPip: () => false, subtitleTrackId: () => '' }
+    controls.value = { seekTo: vi.fn(), pause: vi.fn(), isPlaying: () => false, currentTime: 600, playheadSeconds: () => 600, takeOver: vi.fn(), hasEnded: () => true, canMoveToPip: () => false, subtitleTrackId: () => '', audioTrackId: () => '' }
     await reloadVideo()
     expect(startSeconds.value).toBe(0)
   })

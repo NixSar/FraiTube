@@ -2,12 +2,23 @@ import { SabrStream } from 'googlevideo/sabr-stream'
 import type { FormatStream, SabrFormat } from 'googlevideo/shared-types'
 import { base64ToU8, buildSabrFormat } from 'googlevideo/utils'
 import { createBackoffTracker, waitMs, type BackoffTracker } from './backoff'
+import type { StreamFormat } from './formats'
 import { createRefusalCounter } from './refusal'
 
 export type { SabrFormat }
 export { BACKOFF_LOOP_LIMIT, createBackoffTracker, type BackoffTracker } from './backoff'
 export { REFUSAL_LIMIT, createRefusalCounter, type RefusalCounter } from './refusal'
-export { listQualities, pickAudioFormat, pickVideoFormat, qualityHeight, type Quality, type VideoLimits } from './formats'
+export {
+  listAudioTracks,
+  listQualities,
+  pickAudioFormat,
+  pickVideoFormat,
+  qualityHeight,
+  type AudioTrack,
+  type Quality,
+  type StreamFormat,
+  type VideoLimits
+} from './formats'
 
 /** What YouTube returned for one video's SABR stream. */
 export interface SabrInput {
@@ -76,9 +87,12 @@ export interface OpenedStream {
   abort(): void
 }
 
-/** Converts YouTube's adaptive formats into the shape the SABR protocol uses. */
-export function listFormats(input: SabrInput): SabrFormat[] {
-  return input.formats.map((format) => buildSabrFormat(format as unknown as FormatStream))
+/** Converts YouTube's adaptive formats into the shape the SABR protocol uses, with the names of their languages. */
+export function listFormats(input: SabrInput): StreamFormat[] {
+  return input.formats.map((format) => {
+    const name = (format as { audioTrack?: { displayName?: unknown } }).audioTrack?.displayName
+    return { ...buildSabrFormat(format as unknown as FormatStream), ...(typeof name === 'string' && name !== '' && { audioTrackName: name }) }
+  })
 }
 
 /**

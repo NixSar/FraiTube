@@ -16,6 +16,8 @@ export interface PlayerSource {
   videoMimeType: string
   audioMimeType: string
   durationSeconds: number
+  /** Which language is heard. After a switch to another one, no jump plays what is left of the old one. */
+  audioTrack?: string
   /**
    * A live stream: it opens at the live edge whatever the start time, its data carries the stream's own
    * times, and the playhead moves to wherever its data starts. Seeking outside the buffered data does nothing.
@@ -143,6 +145,9 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
   let latestSwitch = 0
   /** True from a switch to another source until its data has taken the place of the old source's. */
   let stale = false
+  /** The language of the sound in the buffer, and up to where, in seconds, an older language is left in front of it. */
+  let heardTrack = initialSource.audioTrack
+  let oldSoundEnd = 0
   /** The format each buffer is set to. */
   const types = new Map<SourceBuffer, string>()
 
@@ -235,6 +240,10 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
       current.delivered.add(buffer)
       if (run === current && current.delivered.size === current.readers.length) {
         stale = false
+        if (heardTrack !== source.audioTrack) {
+          heardTrack = source.audioTrack
+          oldSoundEnd = current.startSeconds
+        }
       }
     }
   }
@@ -300,6 +309,14 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
     await current.done
   }
 
+  /** Removes what is left of an older language, when the position lies in it. */
+  async function dropOldSound(time: number): Promise<void> {
+    if (audioBuffer && time < oldSoundEnd) {
+      await waitForUpdate(audioBuffer, () => audioBuffer?.remove(0, oldSoundEnd))
+      oldSoundEnd = 0
+    }
+  }
+
   function onSeeking(): void {
     const time = video.currentTime
     // A source switch waiting for its data carries on from here instead.
@@ -311,7 +328,8 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
     if (run && run.startSeconds === time) {
       return
     }
-    if (source.live || (videoBuffer && audioBuffer && isBuffered(videoBuffer, time) && isBuffered(audioBuffer, time))) {
+    const oldSound = time < oldSoundEnd
+    if (source.live || (!oldSound && videoBuffer && audioBuffer && isBuffered(videoBuffer, time) && isBuffered(audioBuffer, time))) {
       return
     }
     // Restarts are chained so rapid seeks never run two streams at once; only the latest seek starts one.
@@ -319,6 +337,7 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
     restart = restart.then(async () => {
       await stop()
       if (!destroyed && video.currentTime === target) {
+        await dropOldSound(target)
         start(target)
       }
     }).catch(report)
@@ -424,7 +443,9 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
       // A jump inside the old data that still leads up to the new data changes nothing.
       const jumpedAway = (): boolean => {
         const to = wait.soughtTo
-        return to !== undefined && (to > current.startSeconds || playableEnd(to) < current.startSeconds)
+        // A jump back would play the old language for long.
+        const oldSound = to !== undefined && to < time && heardTrack !== source.audioTrack
+        return to !== undefined && (oldSound || to > current.startSeconds || playableEnd(to) < current.startSeconds)
       }
       await waitForDelivery(current.startSeconds, current, () => true, () => wait.replaced === true || jumpedAway())
       if (wait.soughtTo === undefined || !jumpedAway() || run !== current) {

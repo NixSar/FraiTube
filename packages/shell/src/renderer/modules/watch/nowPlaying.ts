@@ -20,6 +20,8 @@ export interface PlayerControls {
   takeOver(seconds?: number, paused?: boolean): void
   /** The subtitle track showing, or empty while subtitles are off. */
   subtitleTrackId(): string
+  /** The audio track of the chosen language, or empty when the video names none. */
+  audioTrackId(): string
   /** True once the video has played to its end. */
   hasEnded(): boolean
   /** True while the video can carry on in the PiP window: it has loaded and has not ended. */
@@ -37,6 +39,8 @@ export const playbackError = ref('')
 export const startSeconds = ref<number>()
 /** The subtitle track a video brought back from the PiP window starts with, empty for off. */
 export const startSubtitles = ref<string>()
+/** The audio track of the language a video brought back from the PiP window starts in, instead of its original one. */
+export const startAudioTrack = ref<string>()
 /** The place on the open watch page where the player goes. */
 export const pageSlot = shallowRef<HTMLElement>()
 /** The player, while one is shown. */
@@ -130,24 +134,24 @@ export function handOverNow(): HandOver | undefined {
 
 /**
  * The PiP window's Back button: the query its video's watch page opens with. The video loads there
- * at the given second with its subtitle track, empty for off, and takes over from the PiP window
- * once buffered. A video still playing here, not yet taken over, carries on where it is.
+ * at the given second with its subtitle track, empty for off, and its language, and takes over from
+ * the PiP window once buffered. A video still playing here, not yet taken over, carries on where it is.
  */
-export function returnFromPip(videoId: string, seconds: number, subtitles: string | undefined): { t?: string; cc?: string } {
+export function returnFromPip(videoId: string, seconds: number, subtitles: string | undefined, audio?: string): { t?: string; cc?: string; audio?: string } {
   if (playback.value?.videoId === videoId) {
     return {}
   }
   takingOver.value = true
   returningVideoId = videoId
-  return { t: String(Math.floor(seconds)), ...(subtitles === undefined ? {} : { cc: subtitles }) }
+  return { t: String(Math.floor(seconds)), ...(subtitles === undefined ? {} : { cc: subtitles }), ...(audio && { audio }) }
 }
 
 let handOffTimer: ReturnType<typeof setTimeout> | undefined
 
 /**
  * Hands the video to the PiP window: it plays on here, out of sight, while the PiP window loads it
- * with its subtitle track, and stops once the PiP window takes over at the second it reached, or
- * after HAND_OFF_LIMIT_MS. False when no video is shown.
+ * with its subtitle track and language, and stops once the PiP window takes over at the second it
+ * reached, or after HAND_OFF_LIMIT_MS. False when no video is shown.
  */
 export function handOffToPip(): boolean {
   const video = playback.value
@@ -157,12 +161,7 @@ export function handOffToPip(): boolean {
   }
   handingOff.value = true
   // A video playing through a playlist plays on through it in the PiP window.
-  const list = queue.value?.playlistId
-  if (list) {
-    window.fraitube.openPip(video.videoId, player.playheadSeconds(), player.subtitleTrackId(), list)
-  } else {
-    window.fraitube.openPip(video.videoId, player.playheadSeconds(), player.subtitleTrackId())
-  }
+  window.fraitube.openPip(video.videoId, player.playheadSeconds(), player.subtitleTrackId(), queue.value?.playlistId, player.audioTrackId())
   clearTimeout(handOffTimer)
   handOffTimer = setTimeout(() => {
     if (handingOff.value) {
@@ -197,10 +196,10 @@ export function placeAfterLeaving(pipOnLeave: boolean, canMoveToPip: boolean, ph
  * the PiP window. Its details show as soon as they are known, while the video is still loading.
  * The video already shown stays when it is the same one, moving to the given
  * second, and is replaced, saving its position, when it is another. A video coming back from the
- * PiP window brings its subtitle track, empty for off, and the PiP window stays open, playing on,
- * until this video takes over.
+ * PiP window brings its subtitle track, empty for off, and its language, and the PiP window stays
+ * open, playing on, until this video takes over.
  */
-export async function openVideo(videoId: string, start?: number, subtitles?: string): Promise<void> {
+export async function openVideo(videoId: string, start?: number, subtitles?: string, audio?: string): Promise<void> {
   const comingBack = takingOver.value && returningVideoId === videoId
   returningVideoId = undefined
   if (!comingBack) {
@@ -220,6 +219,7 @@ export async function openVideo(videoId: string, start?: number, subtitles?: str
   details.value = undefined
   startSeconds.value = start
   startSubtitles.value = subtitles
+  startAudioTrack.value = audio
   playbackError.value = ''
   loadingVideo.value = true
   window.fraitube.getVideoDetails(videoId).then((found) => {
@@ -257,8 +257,8 @@ async function showPlayback(videoId: string, id: number, fresh: boolean): Promis
 
 /**
  * Loads the shown video afresh from YouTube, also one that could not be loaded. It starts again at
- * the second it reached, or from the beginning once it has ended, with the same subtitle track, and
- * its details stay on the page while it loads.
+ * the second it reached, or from the beginning once it has ended, with the same subtitle track and
+ * language, and its details stay on the page while it loads.
  */
 export async function reloadVideo(): Promise<void> {
   const videoId = playback.value?.videoId ?? details.value?.videoId ?? failedVideoId
@@ -269,6 +269,7 @@ export async function reloadVideo(): Promise<void> {
   if (player && playback.value) {
     startSeconds.value = player.hasEnded() ? 0 : player.playheadSeconds()
     startSubtitles.value = player.subtitleTrackId()
+    startAudioTrack.value = player.audioTrackId()
   }
   const id = ++loadId
   playback.value = undefined
@@ -310,6 +311,7 @@ export function closeVideo(): void {
   details.value = undefined
   startSeconds.value = undefined
   startSubtitles.value = undefined
+  startAudioTrack.value = undefined
   loadingVideo.value = false
   playbackError.value = ''
 }

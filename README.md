@@ -39,6 +39,7 @@ The developer uses it as their primary way to watch YouTube, so you can rest ass
 - **Sync across all your devices** through a shared folder, WebDAV or rclone.
 - **Search and watch**, with chapters, frame previews on the timeline and **SponsorBlock** segment skipping.
 - **Subtitles** in the font, size, color and position you choose, and **volume up to 200%**.
+- **Audio languages**: pick another one, dubbed or auto-dubbed, in videos that have more than one.
 - The **description, channel and comments** under every video.
 - **Subscriptions without an account**, with new videos fetched every hour or at an interval of up to 24 hours that you choose, or only when you press Refresh, and **filters** for videos or live streams, unwatched or in progress, date, channel and title.
 - **History** that remembers where you stopped, with progress shown on every video card and **Continue watching** for unfinished videos.

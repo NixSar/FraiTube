@@ -265,24 +265,26 @@ export interface FraiTubeBridge {
   /**
    * Plays the video in the PiP window from the given second, replacing the video playing there,
    * with the given subtitle track on, or subtitles off when it is empty. A video playing through a
-   * playlist names it, and the PiP window plays on through that playlist.
+   * playlist names it, and the PiP window plays on through that playlist. The audio track is that of
+   * the video's language, empty when it names none.
    */
-  openPip(videoId: string, seconds: number, subtitles: string, list?: string): void
+  openPip(videoId: string, seconds: number, subtitles: string, list?: string, audio?: string): void
   /** Closes the PiP window; its video saves where it stopped. */
   closePip(): void
   /**
    * From the PiP window: its video opens on the watch page of the app window it came from, and the
-   * PiP window keeps playing until that page takes over. Its subtitle track, or empty for off, and
-   * the playlist it plays through come along.
+   * PiP window keeps playing until that page takes over. Its subtitle track, or empty for off,
+   * the playlist it plays through and the audio track of its language come along.
    */
-  pipBack(videoId: string, seconds: number, subtitles: string, list?: string): void
+  pipBack(videoId: string, seconds: number, subtitles: string, list?: string, audio?: string): void
   /** From the PiP window: moves it by the given number of pixels. */
   movePip(dx: number, dy: number): void
   /**
    * Calls the listener when the PiP window's video comes back to this window, with its subtitle
-   * track, empty for off, and the playlist it plays through. Returns a function that stops listening.
+   * track, empty for off, the playlist it plays through and the audio track of its language. Returns
+   * a function that stops listening.
    */
-  onPipReturned(listener: (videoId: string, seconds: number, subtitles: string, list?: string) => void): () => void
+  onPipReturned(listener: (videoId: string, seconds: number, subtitles: string, list?: string, audio?: string) => void): () => void
   /**
    * From a player that has loaded and buffered a video moving between this window and the PiP window:
    * stops the player still playing it and returns the exact second it reached and whether it was

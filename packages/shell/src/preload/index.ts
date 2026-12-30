@@ -236,20 +236,20 @@ const bridge: FraiTubeBridge = {
       ipcRenderer.removeListener(IpcChannel.pausePlayback, handler)
     }
   },
-  openPip(videoId, seconds, subtitles, list) {
-    ipcRenderer.send(IpcChannel.openPip, videoId, seconds, subtitles, list)
+  openPip(videoId, seconds, subtitles, list, audio) {
+    ipcRenderer.send(IpcChannel.openPip, videoId, seconds, subtitles, list, audio)
   },
   closePip() {
     ipcRenderer.send(IpcChannel.closePip)
   },
-  pipBack(videoId, seconds, subtitles, list) {
-    ipcRenderer.send(IpcChannel.pipBack, videoId, seconds, subtitles, list)
+  pipBack(videoId, seconds, subtitles, list, audio) {
+    ipcRenderer.send(IpcChannel.pipBack, videoId, seconds, subtitles, list, audio)
   },
   movePip(dx, dy) {
     ipcRenderer.send(IpcChannel.movePip, dx, dy)
   },
   onPipReturned(listener) {
-    const handler = (_event: IpcRendererEvent, videoId: string, seconds: number, subtitles: string, list?: string): void => listener(videoId, seconds, subtitles, list)
+    const handler = (_event: IpcRendererEvent, videoId: string, seconds: number, subtitles: string, list?: string, audio?: string): void => listener(videoId, seconds, subtitles, list, audio)
     ipcRenderer.on(IpcChannel.pipReturned, handler)
     return () => {
       ipcRenderer.removeListener(IpcChannel.pipReturned, handler)

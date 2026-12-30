@@ -29,34 +29,40 @@ export function pipBounds(workArea: Area): Area {
 
 /**
  * The in-app path of a video's PiP page or watch page, starting at the given second, with the
- * subtitle track to turn on: a track ID, or empty for subtitles off, and the playlist the video
- * plays through.
+ * subtitle track to turn on: a track ID, or empty for subtitles off, the playlist the video plays
+ * through, and the audio track of its language.
  */
-function videoPath(page: 'pip' | 'watch', videoId: string, seconds: number, subtitles?: string, list?: string): string {
+function videoPath(page: 'pip' | 'watch', videoId: string, seconds: number, subtitles?: string, list?: string, audio?: string): string {
   const track = subtitles === undefined ? '' : `&cc=${encodeURIComponent(subtitles)}`
   const playlist = list === undefined ? '' : `&list=${encodeURIComponent(list)}`
-  return `/${page}/${videoId}?t=${Math.max(0, Math.floor(seconds))}${track}${playlist}`
+  const language = audio === undefined ? '' : `&audio=${encodeURIComponent(audio)}`
+  return `/${page}/${videoId}?t=${Math.max(0, Math.floor(seconds))}${track}${playlist}${language}`
 }
 
-/** The in-app path of the PiP page for a video, starting at the given second, with its subtitles and playlist. */
-export function pipPath(videoId: string, seconds: number, subtitles?: string, list?: string): string {
-  return videoPath('pip', videoId, seconds, subtitles, list)
+/** The in-app path of the PiP page for a video, starting at the given second, with its subtitles, playlist and language. */
+export function pipPath(videoId: string, seconds: number, subtitles?: string, list?: string, audio?: string): string {
+  return videoPath('pip', videoId, seconds, subtitles, list, audio)
 }
 
-/** The in-app path of a video's watch page, starting at the given second, with its subtitles and playlist. */
-export function watchPath(videoId: string, seconds: number, subtitles?: string, list?: string): string {
-  return videoPath('watch', videoId, seconds, subtitles, list)
+/** The in-app path of a video's watch page, starting at the given second, with its subtitles, playlist and language. */
+export function watchPath(videoId: string, seconds: number, subtitles?: string, list?: string, audio?: string): string {
+  return videoPath('watch', videoId, seconds, subtitles, list, audio)
 }
 
-/** Longest subtitle track ID accepted from a page or a link. */
-export const MAX_SUBTITLE_TRACK_LENGTH = 200
+/** Longest subtitle or audio track ID accepted from a page or a link. */
+export const MAX_TRACK_LENGTH = 200
 
 /**
  * The subtitles a moved video carries: a track ID, empty for subtitles off, or undefined when none
  * was passed or the value is not one, and the settings decide.
  */
 export function subtitlesFrom(value: unknown): string | undefined {
-  return typeof value === 'string' && value.length <= MAX_SUBTITLE_TRACK_LENGTH ? value : undefined
+  return typeof value === 'string' && value.length <= MAX_TRACK_LENGTH ? value : undefined
+}
+
+/** The audio track of the language a moved video carries, or undefined for its original language. */
+export function audioTrackFrom(value: unknown): string | undefined {
+  return subtitlesFrom(value) || undefined
 }
 
 /** What a player gives the player that takes its video over. */
@@ -79,15 +85,15 @@ export function isHandOver(value: unknown): value is HandOver {
     typeof paused === 'boolean'
 }
 
+const START_KEYS = new Set(['t', 'cc', 'audio'])
+
 /**
- * A watch page's query without its start second "t" and subtitle track "cc", or undefined when it
- * has neither. The page reads them once, so its history entry keeps neither.
+ * A watch page's query without its start second "t", subtitle track "cc" and language "audio", or
+ * undefined when it has none of them. The page reads them once, so its history entry keeps none.
  */
 export function withoutStart<Value>(query: Record<string, Value>): Record<string, Value> | undefined {
-  if (!('t' in query) && !('cc' in query)) {
-    return undefined
-  }
-  return Object.fromEntries(Object.entries(query).filter(([key]) => key !== 't' && key !== 'cc'))
+  const kept = Object.entries(query).filter(([key]) => !START_KEYS.has(key))
+  return kept.length === Object.keys(query).length ? undefined : Object.fromEntries(kept)
 }
 
 /** The start second from a page's "t" query value, or undefined when there is none. */

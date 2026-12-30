@@ -7,7 +7,7 @@ import ChapterList from './ChapterList.vue'
 import CommentsSection from './CommentsSection.vue'
 import UpNextList from './UpNextList.vue'
 import WatchActions from './WatchActions.vue'
-import { startSecondsFrom, subtitlesFrom, withoutStart } from '../../../shared/pip'
+import { audioTrackFrom, startSecondsFrom, subtitlesFrom, withoutStart } from '../../../shared/pip'
 import { SettingKey } from '../../../shared/settings'
 import { settings } from '../../settings'
 import { controls, details, inSmallPlayer, loadingVideo, markShort, openVideo, pageSlot, playback, playbackError, reloadVideo } from './nowPlaying'
@@ -62,24 +62,24 @@ watch(() => (route.query['short'] === '1' ? route.params['videoId'] : undefined)
   }
 }, { immediate: true })
 
-/** The video whose "t" and "cc" were read and are being taken out of the address. */
+/** The video whose "t", "cc" and "audio" were read and are being taken out of the address. */
 let readStartOf: string | undefined
 
-// "cc" is the subtitle track of a video coming back from the PiP window, empty for off.
-// "t" and "cc" are read once and then leave the address, so going back or forward to this page
-// resumes the video from its saved position.
-watch(() => [route.params['videoId'], route.query['t'], route.query['cc']], ([videoId, t, cc]) => {
+// "cc" is the subtitle track of a video coming back from the PiP window, empty for off,
+// and "audio" the audio track of its language. "t", "cc" and "audio" are read once and then leave
+// the address, so going back or forward to this page resumes the video from its saved position.
+watch(() => [route.params['videoId'], route.query['t'], route.query['cc'], route.query['audio']], ([videoId, t, cc, audio]) => {
   if (typeof videoId !== 'string') {
     return
   }
   const cleaned = withoutStart(route.query)
   if (!cleaned && readStartOf === videoId) {
-    // The address of the video already opened, now without "t" and "cc".
+    // The address of the video already opened, now without them.
     readStartOf = undefined
     return
   }
   readStartOf = undefined
-  void openVideo(videoId, startSecondsFrom(t), subtitlesFrom(cc))
+  void openVideo(videoId, startSecondsFrom(t), subtitlesFrom(cc), audioTrackFrom(audio))
   if (cleaned) {
     readStartOf = videoId
     void router.replace({ params: route.params, query: cleaned })

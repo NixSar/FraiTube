@@ -15,12 +15,13 @@ import {
   placeAfterLeaving,
   playback,
   returnFromPip,
+  startAudioTrack,
   startSeconds,
   startSubtitles,
   takingOver,
   videoSteps
 } from './nowPlaying'
-import { subtitlesFrom } from '../../../shared/pip'
+import { audioTrackFrom, subtitlesFrom } from '../../../shared/pip'
 import { playlistIdFrom } from '../../../shared/playlists'
 import { closeQueue, queue, queueQuery, queueReady, queueSteps } from '../playlists/queue'
 import { PlayerSettingKey, videoAfterEnd } from '../../../shared/playerSettings'
@@ -204,11 +205,11 @@ const stopPauseListening = window.fraitube.onPauseRequested(() => {
 
 // The PiP window's Back button: its video loads on its watch page here, and takes over from the PiP
 // window once buffered. The same video still playing here simply carries on where it is.
-// Its subtitle track comes along, so subtitles stay as they were in PiP.
+// Its subtitle track and language come along, so both stay as they were in PiP.
 // The playlist it plays through comes along too.
-const stopReturnListening = window.fraitube.onPipReturned((videoId, seconds, subtitles, passedList) => {
+const stopReturnListening = window.fraitube.onPipReturned((videoId, seconds, subtitles, passedList, passedAudio) => {
   const list = playlistIdFrom(passedList)
-  void router.push({ name: 'watch', params: { videoId }, query: { ...returnFromPip(videoId, seconds, subtitlesFrom(subtitles)), ...(list && { list }) } })
+  void router.push({ name: 'watch', params: { videoId }, query: { ...returnFromPip(videoId, seconds, subtitlesFrom(subtitles), audioTrackFrom(passedAudio)), ...(list && { list }) } })
 })
 
 onBeforeUnmount(() => {
@@ -233,6 +234,7 @@ onBeforeUnmount(() => {
         :playback="playback"
         :start-seconds="startSeconds"
         :start-subtitles="startSubtitles"
+        :start-audio-track="startAudioTrack"
         :off-page="offPage"
         :wait-for-hand-over="takingOver"
         :steps="steps"

@@ -117,8 +117,9 @@ interface Opened {
 
 const opened: Opened[] = []
 
-function sourceOf(quality: string, videoMimeType = 'video/webm'): PlayerSource {
+function sourceOf(quality: string, videoMimeType = 'video/webm', audioTrack?: string): PlayerSource {
   return {
+    audioTrack,
     videoMimeType,
     audioMimeType: 'audio/webm',
     durationSeconds: 600,
@@ -323,5 +324,105 @@ describe('a quality switch', () => {
     await settle()
     expect(opened[1]!.from).toBe(150)
     expect(picture.qualityAt(149)).toBe('4K')
+  })
+})
+
+describe('a language switch', () => {
+  let video: FakeVideo
+  let player: PlayerHandle
+  let sound: FakeBuffer
+  const settle = (): Promise<void> => vi.advanceTimersByTimeAsync(300).then(() => undefined)
+  const german = (): PlayerSource => sourceOf('German', 'video/webm', 'de.3')
+
+  beforeEach(async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('MediaSource', FakeMediaSource)
+    vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:test')
+    vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined)
+    opened.length = 0
+    video = new FakeVideo()
+    player = attachPlayer(video as unknown as HTMLVideoElement, sourceOf('English', 'video/webm', 'en.4'), { startSeconds: 100 })
+    FakeMediaSource.latest.dispatchEvent(new Event('sourceopen'))
+    sound = FakeMediaSource.latest.buffers[1]!
+    opened[0]!.send(98, 150)
+    await settle()
+    video.playTo(130)
+  })
+
+  afterEach(() => {
+    player.destroy()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  /** Switches to German at 130 s, which joins at 138 s. */
+  async function switchToGerman(): Promise<void> {
+    const switched = player.switchSource(german())
+    await settle()
+    expect(opened[1]).toMatchObject({ quality: 'German', from: 138 })
+    opened[1]!.send(135, 160)
+    await settle()
+    await switched
+  }
+
+  it('fetches the new language for a jump back to where the old one is still loaded', async () => {
+    await switchToGerman()
+    expect(sound.qualityAt(110)).toBe('English')
+    video.currentTime = 110
+    await settle()
+    expect(opened.at(-1)).toMatchObject({ quality: 'German', from: 110 })
+    opened.at(-1)!.send(108, 120)
+    await settle()
+    expect(sound.qualityAt(110)).toBe('German')
+    expect(sound.ranges.some(([, , language]) => language === 'English')).toBe(false)
+  })
+
+  it('leaves a jump inside the new language alone', async () => {
+    await switchToGerman()
+    video.currentTime = 150
+    await settle()
+    expect(opened).toHaveLength(2)
+  })
+
+  it('still knows the old language after a quality change', async () => {
+    await switchToGerman()
+    video.playTo(140)
+    const switched = player.switchSource(sourceOf('German-720p', 'video/webm', 'de.3'))
+    await settle()
+    opened[2]!.send(146, 165)
+    await settle()
+    await switched
+    video.currentTime = 110
+    await settle()
+    expect(opened.at(-1)).toMatchObject({ quality: 'German-720p', from: 110 })
+  })
+
+  it('starts the new language at a jump back made while it is on its way', async () => {
+    const switched = player.switchSource(german())
+    await settle()
+    video.currentTime = 105
+    await settle()
+    expect(opened.at(-1)).toMatchObject({ quality: 'German', from: 113 })
+    opened.at(-1)!.send(111, 118)
+    await settle()
+    await switched
+    expect(sound.qualityAt(114)).toBe('German')
+  })
+
+  it('still changes the language after its stream failed and the player reconnected', async () => {
+    const switched = player.switchSource(german()).catch((error: Error) => error.message)
+    await settle()
+    opened[1]!.fail(new Error('lost'))
+    await settle()
+    expect(await switched).toBe('lost')
+    const resumed = player.resumeSource(german())
+    await settle()
+    opened[2]!.send(135, 160)
+    await settle()
+    await resumed
+    video.currentTime = 110
+    await settle()
+    expect(opened.at(-1)).toMatchObject({ quality: 'German', from: 110 })
   })
 })

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { isHandOver, PIP_DEFAULT_SIZE, PIP_MIN_SIZE, pipBounds, pipPath, startSecondsFrom, subtitlesFrom, watchPath } from '../../packages/shell/src/shared/pip'
+import { audioTrackFrom, isHandOver, PIP_DEFAULT_SIZE, PIP_MIN_SIZE, pipBounds, pipPath, startSecondsFrom, subtitlesFrom, watchPath } from '../../packages/shell/src/shared/pip'
 
 describe('pipBounds', () => {
   it('opens 400 by 225 in the lower right corner, 16 pixels from the edges', () => {
@@ -36,6 +36,19 @@ describe('pip paths and start seconds', () => {
     expect(pipPath('l8qxFcaLSM4', 10, 'a.en', list)).toBe(`/pip/l8qxFcaLSM4?t=10&cc=a.en&list=${list}`)
     expect(watchPath('l8qxFcaLSM4', 10, undefined, list)).toBe(`/watch/l8qxFcaLSM4?t=10&list=${list}`)
     expect(watchPath('l8qxFcaLSM4', 10, undefined, '123e4567-e89b-42d3-a456-426614174000')).toBe('/watch/l8qxFcaLSM4?t=10&list=123e4567-e89b-42d3-a456-426614174000')
+  })
+
+  it('carries the language to the PiP page and back to the watch page', () => {
+    expect(pipPath('l8qxFcaLSM4', 10, 'a.en', undefined, 'de.3')).toBe('/pip/l8qxFcaLSM4?t=10&cc=a.en&audio=de.3')
+    expect(watchPath('l8qxFcaLSM4', 10, undefined, undefined, 'de&3')).toBe('/watch/l8qxFcaLSM4?t=10&audio=de%263')
+  })
+
+  it('reads a language, and nothing from anything else', () => {
+    expect(audioTrackFrom('de.3')).toBe('de.3')
+    expect(audioTrackFrom('')).toBeUndefined()
+    expect(audioTrackFrom(undefined)).toBeUndefined()
+    expect(audioTrackFrom(['de.3'])).toBeUndefined()
+    expect(audioTrackFrom('x'.repeat(201))).toBeUndefined()
   })
 
   it('reads a subtitle track, empty for off, and nothing from anything else', () => {

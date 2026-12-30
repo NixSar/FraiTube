@@ -1,5 +1,16 @@
 import type { SabrFormat } from 'googlevideo/shared-types'
 
+/** A format with the name YouTube gives its audio language, for example "German" or "English original". */
+export interface StreamFormat extends SabrFormat {
+  audioTrackName?: string
+}
+
+/** One of the languages a video can be heard in. */
+export interface AudioTrack {
+  id: string
+  label: string
+}
+
 export interface VideoLimits {
   /** Highest quality to pick, as the number in a quality name such as 1080p. */
   maxHeight: number
@@ -60,12 +71,34 @@ export function listQualities(formats: SabrFormat[], isSupported: (mimeType: str
   })
 }
 
-/** Picks the best audio-only format in the original language, without dynamic range compression. */
-export function pickAudioFormat(formats: SabrFormat[], limits: Pick<VideoLimits, 'isSupported'>): SabrFormat | undefined {
-  const audio = formats.filter((f) => f.hasAudio && !f.hasVideo && isPlayable(f, limits.isSupported))
+function playableAudio<Format extends SabrFormat>(formats: Format[], isSupported: (mimeType: string) => boolean): Format[] {
+  return formats.filter((f) => f.hasAudio && !f.hasVideo && isPlayable(f, isSupported))
+}
+
+/** The languages the engine can play, the original first and the others by name. Empty when YouTube names none. */
+export function listAudioTracks(formats: StreamFormat[], limits: Pick<VideoLimits, 'isSupported'>): AudioTrack[] {
+  const tracks = new Map<string, AudioTrack & { original: boolean }>()
+  for (const { audioTrackId: id, audioTrackName, language, isAutoDubbed, isOriginal } of playableAudio(formats, limits.isSupported)) {
+    if (id !== undefined && !tracks.has(id)) {
+      const name = audioTrackName ?? language ?? id
+      tracks.set(id, { id, label: isAutoDubbed ? `${name} (auto-dubbed)` : name, original: isOriginal === true })
+    }
+  }
+  return [...tracks.values()]
+    .sort((a, b) => Number(b.original) - Number(a.original) || a.label.localeCompare(b.label))
+    .map(({ id, label }) => ({ id, label }))
+}
+
+/**
+ * Picks the best audio-only format in the language of the given track, without dynamic range compression.
+ * Without a track, or when the video does not have it, the original language is picked.
+ */
+export function pickAudioFormat(formats: SabrFormat[], limits: Pick<VideoLimits, 'isSupported'> & { trackId?: string }): SabrFormat | undefined {
+  const audio = playableAudio(formats, limits.isSupported)
+  const chosen = audio.filter((f) => limits.trackId !== undefined && f.audioTrackId === limits.trackId)
   const original = audio.filter((f) => f.isOriginal || f.audioTrackId === undefined)
-  return (original.length > 0 ? original : audio)
-    .sort((a, b) =>
+  return [chosen, original, audio].find((group) => group.length > 0)
+    ?.sort((a, b) =>
       Number(a.isDrc ?? false) - Number(b.isDrc ?? false) ||
       Number(a.isVb ?? false) - Number(b.isVb ?? false) ||
       codecRank(a.mimeType, AUDIO_CODEC_RANK) - codecRank(b.mimeType, AUDIO_CODEC_RANK) ||

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import {
   activeCueText,
   attachPlayer,
@@ -24,15 +24,17 @@ import {
 } from '@fraitube/player'
 import {
   isLimitError,
+  listAudioTracks,
   listFormats,
   listQualities,
   openStream,
   pickAudioFormat,
   pickVideoFormat,
   qualityHeight,
+  type AudioTrack,
   type Quality,
-  type SabrFormat,
-  type SabrInput
+  type SabrInput,
+  type StreamFormat
 } from '@fraitube/sabr'
 import { categoryColor, categoryNoun, isMutedAt, segmentToSkip, visibleSegments } from '@fraitube/sponsorblock'
 import type { Segment } from '@fraitube/sponsorblock/types'
@@ -45,11 +47,12 @@ import { log, logFailure } from '../../log'
 import { bridgeFetch } from '../../net'
 import { bufferedForHandOver, HAND_OVER_WAIT_MS } from './handOver'
 import { historyVideoOf, markTroubled, type VideoSteps } from './nowPlaying'
-import { createQualityChoice } from './qualityChoice'
+import { createQualityChoice, type StreamChoice } from './qualityChoice'
 import { startingSubtitleTrack } from './subtitleStart'
 import { setSetting, settings } from '../../settings'
 import { playerStatusText, STOPPED_MESSAGE, TROUBLED_AFTER_MS } from './playerStatus'
-import { controlsHideDelay, createRevealingTouch, nextMenuIndex, shownControlParts, subtitlesMenuMaxHeight, type ControlsState } from './controlsVisibility'
+import { controlsHideDelay, createRevealingTouch, playerMenuMaxHeight, shownControlParts, type ControlsState } from './controlsVisibility'
+import PlayerMenu from './PlayerMenu.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import WaitingMessage from '../../components/WaitingMessage.vue'
 
@@ -64,6 +67,7 @@ const props = defineProps<{
   offPage?: boolean
   waitForHandOver?: boolean
   startSubtitles?: string
+  startAudioTrack?: string
   steps?: VideoSteps
   stepsInBar?: boolean
 }>()
@@ -72,7 +76,8 @@ const props = defineProps<{
  * out of sight, playing on until the PiP window takes over, or on a phone shown in the small player.
  * `waitForHandOver` loads the video paused at its start and buffers it; `readyToTakeOver` then
  * says it can carry on from the other player, which `takeOver` does.
- * `startSubtitles` is the subtitle track a moved video brings, empty for off.
+ * `startSubtitles` is the subtitle track a moved video brings, empty for off, and `startAudioTrack`
+ * the audio track of its language.
  * `ended`: the video played to its end.
  * `steps` puts Previous, Play or Pause and Next in the middle of the video, as on a phone, or with
  * `stepsInBar` Previous and Next beside Play in the control bar; `previous` and `next` say those
@@ -113,7 +118,7 @@ const buffering = ref(false)
 const reconnecting = ref(false)
 /** True once a video that stood still for too long was stopped, until it is played again. */
 const stopped = ref(false)
-/** The quality being switched to, while a quality switch runs. */
+/** The quality or language being switched to, while a switch runs. */
 const switchingTo = ref('')
 /** Where the video starts, until its first picture shows. */
 const startingAt = ref<number>()
@@ -142,15 +147,16 @@ const revealingTouch = createRevealingTouch()
 const pointerInside = ref(false)
 /** True while keyboard focus is inside the controls. */
 const focusInside = ref(false)
-/** True while the subtitles menu above the CC button is open. */
-const subtitlesMenuOpen = ref(false)
-const subtitlesGroup = useTemplateRef<HTMLSpanElement>('subtitlesGroup')
-const subtitlesMenu = useTemplateRef<HTMLDivElement>('subtitlesMenu')
-const subtitlesButton = useTemplateRef<HTMLButtonElement>('subtitlesButton')
+/** The name of the control bar's open menu, empty while none is. */
+const openMenu = ref('')
 const qualities = ref<Quality[]>([])
 /** 'auto' or the height of a chosen quality. */
 const qualityChoice = ref<'auto' | number>('auto')
 const playingHeight = ref(0)
+/** The languages the video can be heard in, the original first. */
+const audioTracks = ref<AudioTrack[]>([])
+/** The track of the chosen language, the original's until another is picked, or empty when the video names none. */
+const audioTrack = ref('')
 const subtitleTrack = ref('')
 const cues = ref<Cue[]>([])
 const subtitleText = ref('')
@@ -166,14 +172,15 @@ const segmentMuted = ref(false)
 const boxSize = ref({ width: 0, height: 0 })
 const videoSize = ref({ width: 0, height: 0 })
 /** The parts of the control bar that fit the player's width in one row. */
-const shownParts = computed(() => shownControlParts(boxSize.value.width))
-const menuMaxHeight = computed(() => subtitlesMenuMaxHeight(boxSize.value.height))
+const shownParts = computed(() => shownControlParts(boxSize.value.width, audioTracks.value.length > 1))
+const menuMaxHeight = computed(() => playerMenuMaxHeight(boxSize.value.height))
 
 let player: PlayerHandle | undefined
 let volumeControl: VolumeControl | undefined
 let input: SabrInput | undefined
-let formats: SabrFormat[] = []
-let audioFormat: SabrFormat | undefined
+let formats: StreamFormat[] = []
+/** The audio track that plays, or that is being switched to. */
+let playingTrack = ''
 let loadId = 0
 let recovering = false
 /** Tries to reconnect made since the last calm minute, which set the wait before the next try. */
@@ -421,15 +428,29 @@ function autoHeight(): number {
   return Math.max(MIN_AUTO_HEIGHT, screenHeight)
 }
 
-function wantedVideoFormat(): SabrFormat | undefined {
+function wantedVideoFormat(): StreamFormat | undefined {
   const maxHeight = qualityChoice.value === 'auto' ? autoHeight() : qualityChoice.value
   return pickVideoFormat(formats, { maxHeight, isSupported })
 }
 
-/** A player source for the given video format, streaming from the current SABR input. */
-function buildSource(videoFormat: SabrFormat | undefined): PlayerSource | undefined {
+function wantedAudioFormat(): StreamFormat | undefined {
+  return pickAudioFormat(formats, { isSupported, trackId: audioTrack.value })
+}
+
+/** Reads what the playback data offers. The language is that of the given track, or the original when the video does not have it. */
+function readFormats(sabr: SabrInput, track: string): void {
+  input = sabr
+  formats = listFormats(sabr)
+  qualities.value = listQualities(formats, isSupported)
+  audioTracks.value = listAudioTracks(formats, { isSupported })
+  audioTrack.value = track
+  audioTrack.value = wantedAudioFormat()?.audioTrackId ?? ''
+}
+
+/** A player source for the given video format in the chosen language, streaming from the current SABR input. */
+function buildSource(videoFormat: StreamFormat | undefined): PlayerSource | undefined {
   const sabr = input
-  const audio = audioFormat
+  const audio = wantedAudioFormat()
   if (!sabr || !videoFormat?.mimeType || !audio?.mimeType) {
     return undefined
   }
@@ -438,6 +459,7 @@ function buildSource(videoFormat: SabrFormat | undefined): PlayerSource | undefi
   return {
     videoMimeType: videoFormat.mimeType,
     audioMimeType: audio.mimeType,
+    audioTrack: audio.audioTrackId,
     durationSeconds: duration.value,
     live,
     open: (startTimeMs) => openStream(sabr, {
@@ -476,6 +498,7 @@ function startVideo(startSeconds: number): void {
   error.value = ''
   startingAt.value = startSeconds
   playingHeight.value = qualityHeight(videoFormat)
+  playingTrack = audioTrack.value
   log('info', 'player', `Starting ${props.playback.videoId} at ${Math.floor(startSeconds)} s in ${playingHeight.value}p${props.playback.isLive ? ', live' : ''}`)
   player = attachPlayer(element, source, {
     startSeconds,
@@ -491,33 +514,41 @@ function startVideo(startSeconds: number): void {
   }
 }
 
-/** Moves to the quality the current choice asks for. The video plays on in its old quality until the new one is there. */
+/** Moves to the quality and language chosen. The video plays on in the old ones until the new data is there. */
 const qualitySwitch = createQualityChoice({
   wanted: () => {
     const videoFormat = player && wantedVideoFormat()
-    return videoFormat && qualityHeight(videoFormat)
+    return videoFormat && { height: qualityHeight(videoFormat), audioTrack: audioTrack.value }
   },
-  playing: () => playingHeight.value,
-  switchTo: switchQuality,
-  onSwitching: (height) => {
-    switchingTo.value = height === undefined ? '' : qualities.value.find((quality) => quality.height === height)?.label ?? `${height}p`
+  playing: () => ({ height: playingHeight.value, audioTrack: playingTrack }),
+  switchTo: switchStream,
+  onSwitching: (next, languageChanges) => {
+    switchingTo.value = next ? switchLabel(next, languageChanges) : ''
   }
 })
 
-async function switchQuality(height: number): Promise<void> {
+function switchLabel({ height, audioTrack: id }: StreamChoice, languageChanges: boolean): string {
+  return languageChanges
+    ? audioTracks.value.find((track) => track.id === id)?.label ?? id
+    : qualities.value.find((quality) => quality.height === height)?.label ?? `${height}p`
+}
+
+async function switchStream({ height, audioTrack: track }: StreamChoice): Promise<void> {
   const source = buildSource(wantedVideoFormat())
   if (!player || !source) {
     return
   }
   const id = loadId
   playingHeight.value = height
+  playingTrack = track
+  const name = track ? `${height}p, audio ${track}` : `${height}p`
   const switchStarted = Date.now()
-  log('info', 'player', `Switching ${props.playback.videoId} to ${height}p at ${playheadText()}`)
+  log('info', 'player', `Switching ${props.playback.videoId} to ${name} at ${playheadText()}`)
   try {
     await player.switchSource(source)
-    log('debug', 'player', `Switched to ${height}p in ${Date.now() - switchStarted} ms`)
+    log('debug', 'player', `Switched to ${name} in ${Date.now() - switchStarted} ms`)
   } catch (cause) {
-    logFailure('player', `Switching to ${height}p failed after ${Date.now() - switchStarted} ms`, cause)
+    logFailure('player', `Switching to ${name} failed after ${Date.now() - switchStarted} ms`, cause)
     if (id === loadId) {
       void recover()
     }
@@ -544,34 +575,32 @@ function onWaiting(): void {
   log('debug', 'player', `Waiting for data at ${playheadText()}, ${bufferedAheadText()} buffered ahead`)
 }
 
-/** Fetches fresh playback data and carries the player on with it, keeping what is buffered unless the quality changes. */
+/** Fetches fresh playback data and carries the player on with it, keeping what is buffered unless the quality or language changes. */
 async function reconnect(id: number): Promise<void> {
   const fresh = await window.fraitube.getPlayback(props.playback.videoId, true)
   if (id !== loadId || !player) return
   if (!fresh.sabr) {
     throw new Error(fresh.reason ?? `This video cannot be played (${fresh.status}).`)
   }
-  input = { videoId: fresh.videoId, ...fresh.sabr }
-  formats = listFormats(input)
-  audioFormat = pickAudioFormat(formats, { isSupported })
-  qualities.value = listQualities(formats, isSupported)
+  readFormats({ videoId: fresh.videoId, ...fresh.sabr }, audioTrack.value)
   const videoFormat = wantedVideoFormat()
   const source = buildSource(videoFormat)
   if (!videoFormat || !source) {
     throw new Error('No playable formats were found.')
   }
   const height = qualityHeight(videoFormat)
-  const sameQuality = height === playingHeight.value
+  const sameStream = height === playingHeight.value && audioTrack.value === playingTrack
   playingHeight.value = height
-  await (sameQuality ? player.resumeSource(source) : player.switchSource(source))
+  playingTrack = audioTrack.value
+  await (sameStream ? player.resumeSource(source) : player.switchSource(source))
 }
 
 /**
  * Reconnects a stopped video with fresh playback data, trying again with growing waits until it
  * works or the video has stood still for too long (`checkStuck`). The video plays on through what it
  * has buffered and carries on from there, or from a position sought to meanwhile. Once it has to wait,
- * the last picture stays on screen with "Reconnecting", and fullscreen, volume, quality and subtitles
- * stay. A quality picked meanwhile is switched to afterwards.
+ * the last picture stays on screen with "Reconnecting", and fullscreen, volume, quality, language and
+ * subtitles stay. A quality or language picked meanwhile is switched to afterwards.
  */
 async function recover(): Promise<void> {
   if (recovering || stopped.value || !player) {
@@ -652,7 +681,7 @@ function reconnectStuck(): void {
     return
   }
   if (switchingTo.value) {
-    // A quality switch whose data never came holds the player until it is ended.
+    // A switch whose data never came holds the player until it is ended.
     player?.halt()
   }
   void recover()
@@ -693,6 +722,11 @@ function onPlay(): void {
 function chooseQuality(value: string): void {
   qualityPicked = true
   qualityChoice.value = value === 'auto' ? 'auto' : Number(value)
+  qualitySwitch.apply()
+}
+
+function chooseAudioTrack(id: string): void {
+  audioTrack.value = id
   qualitySwitch.apply()
 }
 
@@ -818,15 +852,14 @@ async function load(): Promise<void> {
   if (!result.sabr) {
     input = undefined
     qualities.value = []
+    audioTracks.value = []
+    audioTrack.value = ''
     error.value = result.reason ?? `This video cannot be played (${result.status}).`
     log('warn', 'player', `${result.videoId} cannot be played: ${error.value}`)
     return
   }
 
-  input = { videoId: result.videoId, ...result.sabr }
-  formats = listFormats(input)
-  audioFormat = pickAudioFormat(formats, { isSupported })
-  qualities.value = listQualities(formats, isSupported)
+  readFormats({ videoId: result.videoId, ...result.sabr }, props.startAudioTrack ?? '')
   qualityChoice.value = defaultQualityChoice()
   const savedStart = await startPosition(result)
   if (id !== loadId) {
@@ -929,6 +962,11 @@ function subtitleTrackId(): string {
   return subtitleTrack.value
 }
 
+/** The audio track of the chosen language, or empty when the video names none. */
+function audioTrackId(): string {
+  return audioTrack.value
+}
+
 function hasEnded(): boolean {
   return videoElement.value?.ended === true
 }
@@ -938,7 +976,7 @@ function canMoveToPip(): boolean {
   return player !== undefined && !hasEnded()
 }
 
-defineExpose({ seekTo, currentTime, pause, paused, togglePlay, isPlaying, playheadSeconds, takeOver, subtitleTrackId, hasEnded, canMoveToPip })
+defineExpose({ seekTo, currentTime, pause, paused, togglePlay, isPlaying, playheadSeconds, takeOver, subtitleTrackId, audioTrackId, hasEnded, canMoveToPip })
 
 function onSeekInput(event: Event): void {
   // A finger drags without ever hovering, so the bar is measured and the controls kept shown here too.
@@ -991,7 +1029,7 @@ async function openPip(): Promise<void> {
 }
 
 function hideState(): ControlsState {
-  return { paused: paused.value, pointerInside: pointerInside.value, inUse: focusInside.value || subtitlesMenuOpen.value }
+  return { paused: paused.value, pointerInside: pointerInside.value, inUse: focusInside.value || openMenu.value !== '' }
 }
 
 /** Hides the controls after the wait the player's state asks for, unless that state changes to keep them first. */
@@ -1080,85 +1118,21 @@ function onControlsFocusOut(event: FocusEvent): void {
   }
 }
 
-function subtitlesMenuItems(): HTMLButtonElement[] {
-  return [...(subtitlesMenu.value?.querySelectorAll('button') ?? [])]
+/** True for a key pressed on a menu's button or in the menu, which the player's shortcuts leave alone. */
+function inMenu(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('.menu-group') !== null
 }
 
-function toggleSubtitlesMenu(): void {
-  if (subtitlesMenuOpen.value) {
-    closeSubtitlesMenu()
-    return
+watch(openMenu, (open) => {
+  if (!open) {
+    scheduleHide()
   }
-  subtitlesMenuOpen.value = true
-  window.addEventListener('pointerdown', onSubtitlesMenuPointerDown, true)
-  window.addEventListener('keydown', onSubtitlesMenuKeyDown, true)
-  // Focus moves to the current choice, so the arrow keys start from it.
-  void nextTick(() => {
-    const items = subtitlesMenuItems()
-    const current = items.find((item) => item.getAttribute('aria-checked') === 'true') ?? items[0]
-    current?.focus()
-  })
-}
+})
 
-function closeSubtitlesMenu(): void {
-  if (!subtitlesMenuOpen.value) {
-    return
-  }
-  subtitlesMenuOpen.value = false
-  window.removeEventListener('pointerdown', onSubtitlesMenuPointerDown, true)
-  window.removeEventListener('keydown', onSubtitlesMenuKeyDown, true)
-  scheduleHide()
-}
-
-/** Closes the menu; focus that was inside it goes back to the CC button. */
-function closeSubtitlesMenuKeepingFocus(): void {
-  const hadFocus = subtitlesMenu.value?.contains(document.activeElement) === true
-  closeSubtitlesMenu()
-  if (hadFocus) {
-    subtitlesButton.value?.focus()
-  }
-}
-
-function chooseSubtitlesFromMenu(trackId: string): void {
-  closeSubtitlesMenuKeepingFocus()
-  void chooseSubtitles(trackId)
-}
-
-/** Up and Down move between the menu's items, going round at the ends. */
-function onSubtitlesMenuArrows(event: KeyboardEvent): void {
-  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') {
-    return
-  }
-  event.preventDefault()
-  const items = subtitlesMenuItems()
-  const current = items.findIndex((item) => item === document.activeElement)
-  items[nextMenuIndex(current, items.length, event.key === 'ArrowDown' ? 1 : -1)]?.focus()
-}
-
-/** True for a key pressed on the CC button or in its menu, which the player's shortcuts leave alone. */
-function inSubtitlesGroup(target: EventTarget | null): boolean {
-  return target instanceof Node && subtitlesGroup.value?.contains(target) === true
-}
-
-function onSubtitlesMenuPointerDown(event: PointerEvent): void {
-  const target = event.target
-  const inside = target instanceof Node && (subtitlesMenu.value?.contains(target) || subtitlesButton.value?.contains(target))
-  if (!inside) {
-    closeSubtitlesMenu()
-  }
-}
-
-function onSubtitlesMenuKeyDown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') {
-    event.stopPropagation()
-    closeSubtitlesMenuKeepingFocus()
-  }
-}
-
-// The subtitles menu goes with the controls when they hide.
+// An open menu goes with the controls when they hide.
 watch(controlsShown, (shown) => {
   if (!shown) {
-    closeSubtitlesMenu()
+    openMenu.value = ''
   }
 })
 
@@ -1169,7 +1143,7 @@ function isTyping(target: EventTarget | null): boolean {
 }
 
 function onKeyDown(event: KeyboardEvent): void {
-  if (props.compact || props.offPage || event.ctrlKey || event.altKey || event.metaKey || isTyping(event.target) || inSubtitlesGroup(event.target)) {
+  if (props.compact || props.offPage || event.ctrlKey || event.altKey || event.metaKey || isTyping(event.target) || inMenu(event.target)) {
     return
   }
   const actions: Record<string, () => void> = {
@@ -1319,7 +1293,6 @@ onBeforeUnmount(() => {
   player?.destroy()
   player = undefined
   cancelAnimationFrame(frame)
-  closeSubtitlesMenu()
   clearTimeout(hideTimer)
   clearTimeout(autoTimer)
   resizeObserver?.disconnect()
@@ -1622,57 +1595,30 @@ onBeforeUnmount(() => {
         >{{ currentChapter.title }}</span>
         <span class="spacer" />
         <template v-if="!compact">
-          <span
+          <PlayerMenu
+            v-if="audioTracks.length > 1 && shownParts.audio"
+            v-model="openMenu"
+            name="Audio language"
+            icon="audio"
+            :items="audioTracks"
+            :chosen="audioTrack"
+            :on="audioTrack !== audioTracks[0]?.id"
+            :max-height="menuMaxHeight"
+            @choose="chooseAudioTrack"
+          />
+          <PlayerMenu
             v-if="shownParts.subtitles"
-            ref="subtitlesGroup"
-            class="subtitles-group"
-          >
-            <button
-              ref="subtitlesButton"
-              type="button"
-              class="icon-button"
-              :class="{ on: subtitleTrack !== '' }"
-              :title="playback.captions.length > 0 ? 'Subtitles' : 'No subtitles'"
-              aria-label="Subtitles"
-              aria-haspopup="menu"
-              :aria-expanded="subtitlesMenuOpen"
-              :disabled="playback.captions.length === 0"
-              @click="toggleSubtitlesMenu"
-            >
-              <AppIcon
-                name="subtitles"
-                :size="18"
-              />
-            </button>
-            <div
-              v-if="subtitlesMenuOpen"
-              ref="subtitlesMenu"
-              class="subtitles-menu"
-              role="menu"
-              aria-label="Subtitles"
-              :style="{ maxBlockSize: `${menuMaxHeight}px` }"
-              @keydown="onSubtitlesMenuArrows"
-            >
-              <button
-                type="button"
-                role="menuitemradio"
-                :aria-checked="subtitleTrack === ''"
-                @click="chooseSubtitlesFromMenu('')"
-              >
-                Off
-              </button>
-              <button
-                v-for="track in playback.captions"
-                :key="track.id"
-                type="button"
-                role="menuitemradio"
-                :aria-checked="subtitleTrack === track.id"
-                @click="chooseSubtitlesFromMenu(track.id)"
-              >
-                {{ track.label }}
-              </button>
-            </div>
-          </span>
+            v-model="openMenu"
+            name="Subtitles"
+            icon="subtitles"
+            :title="playback.captions.length > 0 ? 'Subtitles' : 'No subtitles'"
+            :items="[{ id: '', label: 'Off' }, ...playback.captions]"
+            :chosen="subtitleTrack"
+            :on="subtitleTrack !== ''"
+            :disabled="playback.captions.length === 0"
+            :max-height="menuMaxHeight"
+            @choose="chooseSubtitles"
+          />
           <select
             v-if="shownParts.quality"
             aria-label="Quality"
@@ -2029,63 +1975,21 @@ video {
   max-inline-size: 9em;
 }
 
-.bar .icon-button {
+/* The menus' buttons look like the bar's own. */
+.bar :deep(.icon-button) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   padding: 4px 6px;
 }
 
-.bar .icon-button:disabled {
+.bar :deep(.icon-button:disabled) {
   opacity: 0.4;
 }
 
-.bar .icon-button.on {
+.bar :deep(.icon-button.on) {
   border-color: var(--color-accent);
   background: var(--color-accent);
-}
-
-.subtitles-group {
-  position: relative;
-}
-
-/* Opens above the CC button; its greatest height follows the player's, and more tracks than that scroll. */
-.subtitles-menu {
-  position: absolute;
-  inset-block-end: calc(100% + 6px);
-  inset-inline-end: 0;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  min-inline-size: 9em;
-  max-inline-size: 16em;
-  padding: 4px;
-  overflow-y: auto;
-  border-radius: 6px;
-  background: rgb(0 0 0 / 85%);
-}
-
-.bar .subtitles-menu button {
-  padding: 5px 10px;
-  border: none;
-  border-radius: 4px;
-  background: none;
-  text-align: start;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  cursor: pointer;
-}
-
-.bar .subtitles-menu button:hover,
-.bar .subtitles-menu button:focus-visible {
-  background: rgb(255 255 255 / 15%);
-  outline: none;
-}
-
-.bar .subtitles-menu button[aria-checked="true"] {
-  color: var(--color-accent);
-  font-weight: bold;
 }
 
 .volume-group,
@@ -2103,7 +2007,7 @@ video {
   flex: 1;
 }
 
-.bar button,
+.bar :deep(button),
 .bar select {
   padding: 4px 8px;
   border: 1px solid rgb(255 255 255 / 30%);

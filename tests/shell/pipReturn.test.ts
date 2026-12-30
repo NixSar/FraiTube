@@ -10,17 +10,17 @@ describe('createPipReturn', () => {
     const sent: unknown[][] = []
     const pipReturn = createPipReturn((...args) => sent.push(args), () => undefined)
     expect(pipReturn.returning.value).toBe(false)
-    expect(pipReturn.back('l8qxFcaLSM4', 120, 'en')).toBe(true)
+    expect(pipReturn.back('l8qxFcaLSM4', 120, 'en', 'de.3')).toBe(true)
     expect(pipReturn.returning.value).toBe(true)
-    expect(pipReturn.back('l8qxFcaLSM4', 125, 'en')).toBe(false)
-    expect(sent).toEqual([['l8qxFcaLSM4', 120, 'en']])
+    expect(pipReturn.back('l8qxFcaLSM4', 125, 'en', 'de.3')).toBe(false)
+    expect(sent).toEqual([['l8qxFcaLSM4', 120, 'en', 'de.3']])
   })
 
   it('closes the window once the limit passes after Back, unless stopped', () => {
     vi.useFakeTimers()
     const close = vi.fn()
     const pipReturn = createPipReturn(() => undefined, close)
-    pipReturn.back('l8qxFcaLSM4', 0, '')
+    pipReturn.back('l8qxFcaLSM4', 0, '', '')
     vi.advanceTimersByTime(PIP_BACK_LIMIT_MS - 1)
     expect(close).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
@@ -28,7 +28,7 @@ describe('createPipReturn', () => {
 
     const stopped = vi.fn()
     const other = createPipReturn(() => undefined, stopped)
-    other.back('l8qxFcaLSM4', 0, '')
+    other.back('l8qxFcaLSM4', 0, '', '')
     other.stop()
     vi.advanceTimersByTime(PIP_BACK_LIMIT_MS)
     expect(stopped).not.toHaveBeenCalled()

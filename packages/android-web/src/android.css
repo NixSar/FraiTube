@@ -43,7 +43,7 @@ html.fraitube-android .player .middle-button:active:not(:disabled) {
 }
 
 html.fraitube-android .player .bar {
-  gap: 2px;
+  gap: 1px;
 }
 
 html.fraitube-android .player .seek {
@@ -52,7 +52,7 @@ html.fraitube-android .player .seek {
 
 html.fraitube-android .menu [role='menuitem'],
 html.fraitube-android .past-search,
-html.fraitube-android .player .subtitles-menu > * {
+html.fraitube-android .player .player-menu > * {
   min-block-size: 48px;
 }
 

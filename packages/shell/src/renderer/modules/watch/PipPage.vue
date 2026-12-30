@@ -2,7 +2,7 @@
 import { onBeforeUnmount, ref, shallowRef, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { VideoPlayback } from '@fraitube/youtube/types'
-import { startSecondsFrom, subtitlesFrom } from '../../../shared/pip'
+import { audioTrackFrom, startSecondsFrom, subtitlesFrom } from '../../../shared/pip'
 import { PlayerSettingKey, videoAfterEnd } from '../../../shared/playerSettings'
 import { playlistIdFrom } from '../../../shared/playlists'
 import { closeQueue, queueQuery, queueReady, queueSteps, showQueue } from '../playlists/queue'
@@ -22,6 +22,8 @@ const playback = shallowRef<VideoPlayback>()
 const start = ref<number>()
 /** The subtitle track the video brought from its watch page, empty for off. */
 const subtitles = ref<string>()
+/** The audio track of the language the video brought from its watch page. */
+const audioTrack = ref<string>()
 const error = ref('')
 let loadId = 0
 
@@ -30,7 +32,7 @@ function listId(): string | undefined {
   return playlistIdFrom(route.query['list'])
 }
 
-watch(() => [route.params['videoId'], route.query['t'], route.query['cc']], async ([videoId, t, cc]) => {
+watch(() => [route.params['videoId'], route.query['t'], route.query['cc'], route.query['audio']], async ([videoId, t, cc, audio]) => {
   if (typeof videoId !== 'string') {
     return
   }
@@ -42,6 +44,7 @@ watch(() => [route.params['videoId'], route.query['t'], route.query['cc']], asyn
   }
   start.value = startSecondsFrom(t)
   subtitles.value = subtitlesFrom(cc)
+  audioTrack.value = audioTrackFrom(audio)
   await load(videoId)
 }, { immediate: true })
 
@@ -70,7 +73,7 @@ function tryAgain(): void {
   }
 }
 
-const pipReturn = createPipReturn((videoId, seconds, cc) => window.fraitube.pipBack(videoId, seconds, cc, listId()), () => window.close())
+const pipReturn = createPipReturn((videoId, seconds, cc, audio) => window.fraitube.pipBack(videoId, seconds, cc, listId(), audio), () => window.close())
 const returning = pipReturn.returning
 
 const stopPauseListening = window.fraitube.onPauseRequested(() => {
@@ -107,7 +110,12 @@ async function takeOver(): Promise<void> {
 function back(): void {
   const video = playback.value
   if (video) {
-    pipReturn.back(video.videoId, player.value?.playheadSeconds() ?? start.value ?? 0, player.value?.subtitleTrackId() ?? subtitles.value ?? '')
+    pipReturn.back(
+      video.videoId,
+      player.value?.playheadSeconds() ?? start.value ?? 0,
+      player.value?.subtitleTrackId() ?? subtitles.value ?? '',
+      player.value?.audioTrackId() ?? audioTrack.value ?? ''
+    )
   }
 }
 
@@ -209,6 +217,7 @@ function onClickCapture(event: MouseEvent): void {
       :playback="playback"
       :start-seconds="start"
       :start-subtitles="subtitles"
+      :start-audio-track="audioTrack"
       compact
       wait-for-hand-over
       @ready-to-take-over="takeOver"
