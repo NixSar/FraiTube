@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 - 2026-12-30
 
 - A video with more than one audio language has an audio button in the player to pick one, including dubbed and auto-dubbed ones. Videos start in their original language, and the language you pick counts for that video.
 
