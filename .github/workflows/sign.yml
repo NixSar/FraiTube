@@ -1,0 +1,38 @@
+# Signs an Android app built elsewhere, so it installs over the released one. It runs only by hand: it takes
+# app-release-unsigned.apk from the draft release "signing" and adds the signed app to the same draft.
+name: Sign an Android app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  # Draft releases are open only to a token that may write.
+  contents: write
+
+concurrency: signing
+
+jobs:
+  sign:
+    name: Sign the app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Get the unsigned app
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download signing --pattern app-release-unsigned.apk --dir android/app/build/outputs/apk/release
+      - name: Sign the app
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          FRAITUBE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          FRAITUBE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          FRAITUBE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;$(jq -r .androidBuild.buildTools package.json)"
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
+          export FRAITUBE_KEYSTORE_FILE="$RUNNER_TEMP/release.jks"
+          bash scripts/android-release.sh sign
+      - name: Add the signed app to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload signing release/*.apk
