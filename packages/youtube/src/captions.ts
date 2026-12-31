@@ -72,6 +72,14 @@ export interface CaptionResponse {
 /** Requests a track; a request that fails before any answer rejects. */
 export type FetchCaptionBody = (url: string) => Promise<CaptionResponse>
 
+/** Requests tracks with a fetch, under a browser name. */
+export function captionFetcher(fetcher: typeof fetch, userAgent: string): FetchCaptionBody {
+  return async (url) => {
+    const response = await fetcher(url, { headers: { 'user-agent': userAgent } })
+    return { status: response.status, body: response.ok ? await response.text() : '' }
+  }
+}
+
 /** The response body when YouTube sent the track, or undefined. */
 function trackBody(response: CaptionResponse): string | undefined {
   if (response.status === TOO_MANY_REQUESTS) {
@@ -94,6 +102,15 @@ export async function loadCaptions(
   const body =
     trackBody(await fetchBody(captionUrl(url, poToken))) ??
     trackBody(await fetchBody(captionUrl(url, await freshPoToken())))
+  return readTrack(body)
+}
+
+/** Loads a track that needs no token. */
+export async function loadOpenCaptions(fetchBody: FetchCaptionBody, url: string): Promise<CaptionCue[]> {
+  return readTrack(trackBody(await fetchBody(url)))
+}
+
+function readTrack(body: string | undefined): CaptionCue[] {
   if (!body) {
     throw new Error(CAPTIONS_FAILED)
   }

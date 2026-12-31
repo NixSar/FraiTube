@@ -1,10 +1,10 @@
-import type { VideoPlayback } from '@fraitube/youtube/types'
+import { streamsOf, type VideoPlayback } from '@fraitube/youtube/types'
 import type { SyncStatus } from './syncSettings'
 
 /** What YouTube answered for a video, as the verbose log tells it. */
 export function playbackOutcome(playback: VideoPlayback): string {
   const reason = playback.reason ? ` (${playback.reason})` : ''
-  return `status ${playback.status}${reason}, ${playback.sabr ? 'streams given' : 'no streams'}${playback.isLive ? ', live' : ''}`
+  return `status ${playback.status}${reason}, ${streamsOf(playback) ? 'streams given' : 'no streams'}${playback.isLive ? ', live' : ''}`
 }
 
 /** How a sync ended, as the verbose log tells it. */

@@ -36,6 +36,16 @@ describe('parseWatchPage', () => {
     expect(parseWatchPage(html).initialData).toEqual(initialData)
   })
 
+  it('extracts the initial data the mobile site writes as a quoted text', () => {
+    const initialData = { contents: { text: 'it\'s "a"; b\nand a \\ too' } }
+    const quoted = JSON.stringify(initialData)
+      .replace(/\\/g, '\\\\')
+      .replace(/[{}'"]/g, (character) => `\\x${character.charCodeAt(0).toString(16)}`)
+    const html = `${page([`ytcfg.set(${JSON.stringify(config)});`, `window.ytAtN(${attestation})`])}` +
+      `<script>var ytInitialData = '${quoted}';</script>`
+    expect(parseWatchPage(html).initialData).toEqual(initialData)
+  })
+
   it('fails without ytcfg or the challenge', () => {
     expect(() => parseWatchPage(page([`window.ytAtN(${attestation})`]))).toThrow('ytcfg')
     expect(() => parseWatchPage(page([`ytcfg.set(${JSON.stringify(config)});`]))).toThrow('challenge')

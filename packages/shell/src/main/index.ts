@@ -7,6 +7,7 @@ import { IpcChannel, isAppPath } from '../shared/bridge'
 import { DebugSettingKey } from '../shared/debugSettings'
 import { staysOnPage } from '../shared/navigation'
 import { allSettingDefinitions, feedMaxAgeMs, SettingKey, shortsShown } from '../shared/settings'
+import { DESKTOP_SETUP, wayChoices, withWaySetup } from '../shared/waySettings'
 import { fromAppWindow } from './appWindow'
 import { registerBackupHandlers } from './backup'
 import { createDesktopLog, logAppEvents, logIpcRequests, registerLogHandlers } from './log'
@@ -205,7 +206,7 @@ void app.whenReady().then(() => {
   Menu.setApplicationMenu(null)
   const databaseFile = join(app.getPath('userData'), 'fraitube.db')
   storage = openStorage(databaseFile, schemas)
-  settings = createSettingsStore(storage, allSettingDefinitions())
+  settings = createSettingsStore(storage, withWaySetup(allSettingDefinitions(), DESKTOP_SETUP))
   log.setEnabled(settings.get(DebugSettingKey.verboseLogging) === true)
   registerSettingsHandlers(settings, (key, value) => {
     if (key === DebugSettingKey.verboseLogging) {
@@ -213,7 +214,7 @@ void app.whenReady().then(() => {
     }
   })
   registerLogHandlers(log, logFolder)
-  const youtube = registerNetworkHandlers(app.userAgentFallback, log)
+  const youtube = registerNetworkHandlers(app.userAgentFallback, log, wayChoices((key) => settings?.get(key), DESKTOP_SETUP))
   const feed = createFeedService(async (url) => {
     const response = await youtube.fetch(url)
     return { status: response.status, text: response.status === 200 ? await response.text() : '' }

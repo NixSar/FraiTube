@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createPageLoader, HOME_PAGE_URL, watchPageUrl } from '../../packages/youtube/src/pageLoader'
+import { createPageLoader, HOME_PAGE_URL, PageRefused, watchPageUrl } from '../../packages/youtube/src/pageLoader'
 
 const ytcfg = 'ytcfg.set({"INNERTUBE_API_KEY":"key","PLAYER_JS_URL":"/s/player/abc123/player_ias.vflset/en_US/base.js"});'
 const challenge = 'window.ytAtN({"program":"p","globalName":"g"})'
@@ -58,6 +58,22 @@ describe('createPageLoader', () => {
     const page = await loader.load('dQw4w9WgXcQ')
     expect(page.ytConfig['INNERTUBE_API_KEY']).toBe('key')
     expect(loader.usingHomePage).toBe(true)
+  })
+
+  it('reports a refused watch page and a captcha page before it loads the home page', async () => {
+    for (const answer of [new PageRefused('Page request failed with status 429'), captchaHtml]) {
+      const { fetchHtml, requested } = fakeFetch({ [HOME_PAGE_URL]: homeHtml, '*': answer })
+      const requestsAtRefusal: number[] = []
+      await createPageLoader(fetchHtml, undefined, () => requestsAtRefusal.push(requested.length)).load('dQw4w9WgXcQ')
+      expect(requestsAtRefusal).toEqual([1])
+    }
+  })
+
+  it('does not take a failed connection for a refusal', async () => {
+    const { fetchHtml } = fakeFetch({ [HOME_PAGE_URL]: homeHtml, '*': new Error('net::ERR_CONNECTION_CLOSED') })
+    let refusals = 0
+    await createPageLoader(fetchHtml, undefined, () => refusals++).load('dQw4w9WgXcQ')
+    expect(refusals).toBe(0)
   })
 
   it('fails when the home page is refused too', async () => {

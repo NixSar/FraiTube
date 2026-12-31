@@ -33,12 +33,16 @@ internal fun android.content.Context.internalPermission(): String = "$packageNam
 
 /**
  * The app's only screen: a web view that shows the pages packed inside the app. The pages reach
- * YouTube through [NativeRequests], and YouTube's own scripts run in the [HiddenPage].
+ * YouTube through [NativeRequests], and YouTube's own scripts run in the [HiddenPage]s.
  */
 class MainActivity : Activity() {
     private lateinit var webView: BackgroundWebView
-    private lateinit var hidden: HiddenPage
+
+    /** The pages that are never shown, by the site they have the address of. */
+    private lateinit var hidden: Map<String, HiddenPage>
     private lateinit var requests: NativeRequests
+    private lateinit var playbackRequests: NativeRequests
+    private lateinit var visionRequests: NativeRequests
     private lateinit var userAgent: String
     private lateinit var database: AppDatabase
     private lateinit var sponsorRequests: NativeRequests
@@ -71,8 +75,11 @@ class MainActivity : Activity() {
         }
 
         userAgent = desktopUserAgent(this)
-        requests =NativeRequests(userAgent, ::isYoutubeAddress)
-        hidden = HiddenPage(this)
+        requests = NativeRequests(userAgent, ::isYoutubeAddress)
+        val engine = NetworkEngine.of(this)
+        playbackRequests = NativeRequests(phoneUserAgent(this), ::isPlaybackAddress, engine = engine, handsCookies = true)
+        visionRequests = NativeRequests(VISION_USER_AGENT, ::isYoutubeAddress, engine = engine)
+        hidden = mapOf("mobile" to HiddenPage(this, HiddenSite.mobile(this, engine)), "desktop" to HiddenPage(this, HiddenSite.desktop(this)))
         database = AppDatabase(this)
         // SponsorBlock's server is only ever asked to list segments.
         sponsorRequests = NativeRequests(userAgent, ::isSegmentsAddress, methods = setOf("GET"))
@@ -112,6 +119,8 @@ class MainActivity : Activity() {
                 val path = request.url.path ?: "/"
                 return when {
                     path.startsWith(NET_PATH) -> requests.answer(path.removePrefix(NET_PATH))
+                    path.startsWith(PLAYBACK_PATH) -> playbackRequests.answer(path.removePrefix(PLAYBACK_PATH))
+                    path.startsWith(VISION_PATH) -> visionRequests.answer(path.removePrefix(VISION_PATH))
                     path.startsWith(SPONSOR_PATH) -> sponsorRequests.answer(path.removePrefix(SPONSOR_PATH))
                     path.startsWith(UPDATE_PATH) -> updates.requests.answer(path.removePrefix(UPDATE_PATH))
                     path.startsWith(FILE_PATH) -> files.answer(path.removePrefix(FILE_PATH))
@@ -244,7 +253,7 @@ class MainActivity : Activity() {
         pageLost = true
         (webView.parent as? FrameLayout)?.removeView(webView)
         webView.destroy()
-        hidden.destroy()
+        hidden.values.forEach { it.destroy() }
         recreate()
     }
 
@@ -303,7 +312,7 @@ class MainActivity : Activity() {
         updates.release()
         playerWindow.release()
         if (!pageLost) {
-            hidden.destroy()
+            hidden.values.forEach { it.destroy() }
             webView.destroy()
         }
         database.close()
@@ -313,6 +322,16 @@ class MainActivity : Activity() {
     private inner class Bridge {
         @JavascriptInterface
         fun request(details: String, bodyBase64: String): String = requests.register(details, bodyBase64)
+
+        @JavascriptInterface
+        fun playbackRequest(details: String, bodyBase64: String): String = playbackRequests.register(details, bodyBase64)
+
+        @JavascriptInterface
+        fun visionRequest(details: String, bodyBase64: String): String = visionRequests.register(details, bodyBase64)
+
+        /** Whether playback requests go through Chrome's own network code, which not every phone carries. */
+        @JavascriptInterface
+        fun hasNetworkEngine(): Boolean = NetworkEngine.of(this@MainActivity) != null
 
         /**
          * The page's report about its video: whether there is one, whether it plays, its picture's shape,
@@ -356,8 +375,8 @@ class MainActivity : Activity() {
         fun version(): String = packageManager.getPackageInfo(packageName, 0).versionName ?: ""
 
         @JavascriptInterface
-        fun run(callId: String, kind: String, payload: String) {
-            hidden.run(kind, payload) { ok, value -> deliver(callId, ok, value) }
+        fun run(callId: String, site: String, kind: String, payload: String) {
+            hidden.getValue(site).run(kind, payload) { ok, value -> deliver(callId, ok, value) }
         }
 
         @JavascriptInterface
@@ -512,6 +531,8 @@ class MainActivity : Activity() {
         /** The address the packed pages are served under. It exists only inside the app. */
         const val APP_HOST = "app.fraitube.invalid"
         const val NET_PATH = "/_net/"
+        const val PLAYBACK_PATH = "/_play/"
+        const val VISION_PATH = "/_vision/"
         const val SPONSOR_PATH = "/_sb/"
         const val UPDATE_PATH = "/_up/"
         const val FILE_PATH = "/_file/"

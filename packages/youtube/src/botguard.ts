@@ -1,9 +1,10 @@
 import { BotGuardClient } from 'bgutils-js/botguard'
-import { buildURL, GOOG_API_KEY } from 'bgutils-js/utils'
+import { GOOG_API_KEY } from 'bgutils-js/utils'
 import { WebPoMinter } from 'bgutils-js/webpo'
+import { clientNumber } from './clientNumber'
 import type { PoTokenRequest } from './types'
 
-// Runs inside an isolated, offscreen page whose origin is https://www.youtube.com.
+// Runs inside an isolated, offscreen page whose origin is the YouTube site the video is played on.
 // Based on https://github.com/LuanRT/BgUtils/blob/main/examples/node/innertube-challenge-fetcher-example.ts
 
 const REQUEST_KEY = 'O43z0dpjhgX20SCx4KAo'
@@ -31,14 +32,14 @@ async function fetchChallenge(request: PoTokenRequest): Promise<BgChallenge> {
   }
 
   const context = request.context as ClientContext
-  const response = await fetch('https://www.youtube.com/youtubei/v1/att/get?prettyPrint=false&alt=json', {
+  const response = await fetch(`${location.origin}/youtubei/v1/att/get?prettyPrint=false&alt=json`, {
     method: 'POST',
     headers: {
       accept: '*/*',
       'content-type': 'application/json',
       'x-goog-visitor-id': context.client.visitorData ?? '',
       'x-youtube-client-version': context.client.clientVersion ?? '',
-      'x-youtube-client-name': '1'
+      'x-youtube-client-name': clientNumber(request.ytConfig)
     },
     body: JSON.stringify({ engagementType: 'ENGAGEMENT_TYPE_UNBOUND', eacrToken: attestation.T, context })
   })
@@ -79,7 +80,7 @@ export async function mintPoToken(request: PoTokenRequest): Promise<string> {
   const webPoSignalOutput: Parameters<typeof WebPoMinter.create>[1] = []
   const botGuardResponse = await botGuard.snapshot({ webPoSignalOutput }, 10_000)
 
-  const integrityResponse = await fetch(buildURL('GenerateIT', true), {
+  const integrityResponse = await fetch(`${location.origin}/api/jnn/v1/GenerateIT`, {
     method: 'POST',
     headers: {
       'content-type': 'application/json+protobuf',

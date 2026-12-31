@@ -1,3 +1,5 @@
+import { plainHeaders, requestParts, type PrepareHeaders, type SendRequest } from '@fraitube/youtube/request'
+
 /** What the Android side offers a page for making network requests. */
 export interface NativeRequests {
   /** Registers a request and returns the ID under which the page then fetches its answer. */
@@ -8,6 +10,12 @@ export interface NativeRequests {
 export interface AppNative extends NativeRequests {
   /** Runs one database statement with its values as a JSON list; answers with JSON holding the rows or the error. */
   db(sql: string, params: string, wantRows: boolean): string
+  /** Registers a request that plays a video, which leaves as Chrome on a phone; its answer is fetched like any other. */
+  playbackRequest(details: string, bodyBase64: string): string
+  /** Registers a request that leaves as an Apple Vision Pro; its answer is fetched like any other. */
+  visionRequest(details: string, bodyBase64: string): string
+  /** Whether playback requests go through Chrome's own network code, which not every phone carries. */
+  hasNetworkEngine(): boolean
   /** Registers a request to a SponsorBlock server's segments address; its answer is fetched like any other. */
   sponsorRequest(details: string, bodyBase64: string): string
   /** The fetched feed as saved last, or an empty text when none is saved. */
@@ -93,8 +101,8 @@ export interface AppNative extends NativeRequests {
   installUpdate(callId: string): void
   /** Shows the notification that a newer version is out; tapping it opens the About page. */
   notifyUpdate(version: string): void
-  /** Runs a task in the hidden page; the answer arrives through `fraitubeNativeResult`. */
-  run(callId: string, kind: string, payload: string): void
+  /** Runs a task in the hidden page that has a site's address; the answer arrives through `fraitubeNativeResult`. */
+  run(callId: string, site: HiddenSite, kind: string, payload: string): void
   /** The size in bytes of one file of the verbose log, 0 when it does not exist. Throws for any other file name. */
   logSize(name: string): number
   /** Adds text to the end of one file of the verbose log. */
@@ -117,11 +125,17 @@ export interface AppNative extends NativeRequests {
   saveLog(callId: string, name: string): void
 }
 
-/** A task the hidden page runs: minting a playback token, or running YouTube's player script. */
+/** The sites a hidden page can have the address of. */
+export type HiddenSite = 'mobile' | 'desktop'
+
+/**
+ * A task the hidden page runs: minting a playback token, running YouTube's player script, or making a
+ * request with the web view's own network code.
+ */
 export interface HiddenTask {
   /** Given by the Android side and handed back with the answer. */
   id: string
-  kind: 'token' | 'eval'
+  kind: 'token' | 'eval' | 'fetch'
   payload: string
 }
 
@@ -152,35 +166,22 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
-/** Changes a request's headers before it leaves, for example to match what a browser sends for that address. */
-export type PrepareHeaders = (url: string, headers: Record<string, string>) => Record<string, string>
-
 /**
- * A fetch function that sends requests through the Android side, which allows only the hosts it knows.
- * The request is registered with its body, then its answer is fetched from the page's own address under `answerPath`.
+ * Sends requests through the Android side, which allows only the hosts it knows. The request is
+ * registered with its body, then its answer is fetched from the page's own address under `answerPath`.
  */
-export function createNativeFetch(native: NativeRequests, answerPath: string, prepare: PrepareHeaders = (_url, headers) => headers): typeof fetch {
+export function createNativeSender(native: NativeRequests, answerPath: string): SendRequest {
   const pageFetch = window.fetch.bind(window)
-  return async (input, init) => {
-    const url = input instanceof Request ? input.url : String(input)
+  return async (url, init, prepare) => {
     const signal = init?.signal ?? undefined
     signal?.throwIfAborted()
 
-    const given: Record<string, string> = {}
-    new Headers(input instanceof Request ? input.headers : undefined).forEach((value, name) => {
-      given[name] = value
-    })
-    new Headers(init?.headers).forEach((value, name) => {
-      given[name] = value
-    })
-
-    const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase()
+    const given = plainHeaders(init?.headers)
+    const method = (init?.method ?? 'GET').toUpperCase()
     if (method !== 'GET' && method !== 'POST') {
       throw new TypeError(`Unsupported method ${method}`)
     }
-
-    const source = init?.body ?? (input instanceof Request ? await input.arrayBuffer() : undefined)
-    const body = source == null ? '' : toBase64(new Uint8Array(await new Response(source).arrayBuffer()))
+    const body = init?.body == null ? '' : toBase64(new Uint8Array(await new Response(init.body).arrayBuffer()))
 
     const id = native.request(JSON.stringify({ url, method, headers: prepare(url, given) }), body)
     const answer = await pageFetch(`${answerPath}${id}`, { signal })
@@ -196,5 +197,14 @@ export function createNativeFetch(native: NativeRequests, answerPath: string, pr
       statusText: decodeURIComponent(answer.headers.get('x-fraitube-status-text') ?? ''),
       headers
     })
+  }
+}
+
+/** A fetch function that sends requests through the Android side. */
+export function createNativeFetch(native: NativeRequests, answerPath: string, prepare: PrepareHeaders = (_url, headers) => headers): typeof fetch {
+  const send = createNativeSender(native, answerPath)
+  return async (input, init) => {
+    const parts = await requestParts(input, init)
+    return send(parts.url, parts.init, prepare)
   }
 }

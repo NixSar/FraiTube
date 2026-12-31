@@ -1,4 +1,4 @@
-import type { HiddenTask } from './native'
+import type { HiddenSite, HiddenTask } from './native'
 
 interface Waiting {
   resolve(value: string): void
@@ -51,7 +51,7 @@ export async function awaitPicker(start: (callId: string) => void): Promise<stri
   }
 }
 
-/** Runs a task in the hidden page, which has YouTube's address and nothing of the app in it. */
-export function runHidden(kind: HiddenTask['kind'], payload: string): Promise<string> {
-  return awaitNative((callId) => window.FraiTubeNative.run(callId, kind, payload))
+/** Runs a task in a hidden page, which has the address of one of YouTube's sites and nothing of the app in it. */
+export function runHidden(kind: HiddenTask['kind'], payload: string, site: HiddenSite = 'mobile'): Promise<string> {
+  return awaitNative((callId) => window.FraiTubeNative.run(callId, site, kind, payload))
 }

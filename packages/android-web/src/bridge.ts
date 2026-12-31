@@ -3,12 +3,12 @@ import { hashPrefix, isServerUrl, parseSegments, segmentsUrl, SKIPPABLE_CATEGORI
 import type { Category } from '@fraitube/sponsorblock/types'
 import { openStorage, syncedTables, type ModuleSchema } from '@fraitube/storage'
 import { isChannel, isChannelId, parseSubscriptionsFile } from '@fraitube/subscriptions'
-import { createYoutube } from '@fraitube/youtube'
+import { createYoutube, type PoTokenRequest } from '@fraitube/youtube'
 import { isPlaylistId, isVideoId } from '@fraitube/youtube/ids'
+import { VISION_USER_AGENT } from '@fraitube/youtube/visionPro'
 import { createIconFiller } from '../../shell/src/main/channelIcons'
 import { createFavoritesStore, favoritesSchema } from '../../shell/src/main/favoritesStore'
 import { createFeedService, readSavedFeed } from '../../shell/src/main/feed'
-import { captionRequestHeaders, isCaptionUrl, isPageUrl, pageRequestHeaders } from '../../shell/src/main/headers'
 import { historyFileFormat, NEWPIPE_HISTORY_SQL, NEWPIPE_YOUTUBE_SERVICE, newPipeEntries, parseFreeTubeHistory } from '../../shell/src/main/historyFiles'
 import { createHistoryStore, historySchema } from '../../shell/src/main/historyStore'
 import { createPlaybackCache } from '../../shell/src/main/playbackCache'
@@ -39,6 +39,7 @@ import { allSettingDefinitions, feedMaxAgeMs, SettingKey, shortsShown } from '..
 import { categoryModes, SponsorBlockSettingKey } from '../../shell/src/shared/sponsorBlockSettings'
 import { CHANGED_SYNC_PLACE, MAX_WEBDAV_TEXT_LENGTH, SyncSettingKey, type SyncStatus } from '../../shell/src/shared/syncSettings'
 import type { DownloadState, UpdateState } from '../../shell/src/shared/updates'
+import { PHONE_SETUP, wayChoices, withWaySetup } from '../../shell/src/shared/waySettings'
 import { syncSchema } from '../../sync/src/engine'
 import type { BackupStatus } from '../../shell/src/shared/backupSettings'
 import { PlayerSettingKey } from '../../shell/src/shared/playerSettings'
@@ -46,7 +47,8 @@ import { noteVideoTitle } from './android'
 import { createBackupService } from './backup'
 import { awaitNative, awaitPicker, pickerOpen, runHidden } from './hiddenCalls'
 import { createPhoneLog } from './log'
-import { createNativeFetch } from './native'
+import { createNativeFetch, type HiddenSite } from './native'
+import { createMobilePlayback } from './playback'
 import { createSyncService } from './sync'
 import { createUpdateService, phoneSettingKey } from './updates'
 
@@ -94,34 +96,56 @@ function createEvent<Arguments extends unknown[]>(): { listen(listener: (...valu
 export function createBridge(): FraiTubeBridge {
   const native = window.FraiTubeNative
   const userAgent = native.userAgent()
-  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
   // The verbose log writes nothing until Verbose logging is found turned on, once the settings are read.
   const log = createPhoneLog(native)
 
-  // YouTube requests carry the same headers as on the desktop.
-  const youtubeFetch = loggingFetch(createNativeFetch(native, '/_net/', (url, headers) => {
-    if (isPageUrl(url)) {
-      return pageRequestHeaders(headers, timeZone)
-    }
-    return isCaptionUrl(url) ? captionRequestHeaders(headers) : headers
-  }), log)
+  const storage = openStorage('fraitube.db', schemas)
+  const settings = createSettingsStore(storage, withWaySetup(allSettingDefinitions(), PHONE_SETUP))
+  log.setEnabled(settings.get(DebugSettingKey.verboseLogging) === true)
+  const choices = wayChoices((key) => settings.get(key), PHONE_SETUP)
+
+  // The desktop site is asked with the headers of a browser on a computer.
+  const youtubeFetch = loggingFetch(createNativeFetch(native, '/_net/'), log, 'net-desktop')
+  // The mobile site is visited as Chrome on this phone visits it.
+  const mobile = createMobilePlayback(native, (fetcher) => loggingFetch(fetcher, log, 'net-mobile'))
+
+  const visionFetch = loggingFetch(
+    createNativeFetch(
+      { request: (details, body) => native.visionRequest(details, body) },
+      '/_vision/',
+      (_url, headers) => ({ 'accept-language': 'en-US,en', ...headers })
+    ),
+    log,
+    'net-vision'
+  )
+
+  /** Makes playback tokens in the hidden page of a site. */
+  const mintFor = (site: HiddenSite) => (request: PoTokenRequest) =>
+    logged(log, 'token', 'Playback token', () => runHidden('token', JSON.stringify(request), site))
 
   const youtube = createYoutube({
-    userAgent,
-    fetch: youtubeFetch,
-    mintPoToken: (request) => logged(log, 'token', 'Playback token', () => runHidden('token', JSON.stringify(request)))
+    ...choices,
+    log: (message) => log.write('info', 'youtube', message),
+    connections: {
+      desktop: { userAgent, fetch: youtubeFetch, mintPoToken: mintFor('desktop') },
+      mobile: {
+        userAgent,
+        fetch: mobile.fetch,
+        visits: mobile,
+        mintPoToken: mintFor('mobile')
+      },
+      vision: { userAgent: VISION_USER_AGENT, fetch: visionFetch }
+    }
   })
-  const playbacks = createPlaybackCache((videoId, onDetails) =>
-    logged(log, 'playback', `Playback data for ${videoId}`, () => youtube.getPlayback(videoId, onDetails), playbackOutcome))
+  const playbacks = createPlaybackCache((videoId, onDetails, streamRefused) =>
+    logged(log, 'playback', `Playback data for ${videoId}`, () => youtube.getPlayback(videoId, onDetails, streamRefused), playbackOutcome),
+  Date.now, choices.way)
   youtube.startSession()
 
   // SponsorBlock's server is reached through a route of its own, which only lists segments.
   const sponsorFetch = loggingFetch(createNativeFetch({ request: (details, body) => native.sponsorRequest(details, body) }, '/_sb/'), log, 'sponsorblock')
 
-  const storage = openStorage('fraitube.db', schemas)
-  const settings = createSettingsStore(storage, allSettingDefinitions())
-  log.setEnabled(settings.get(DebugSettingKey.verboseLogging) === true)
   const subscriptions = createSubscriptionsStore(storage)
   const history = createHistoryStore(storage)
   const favorites = createFavoritesStore(storage)
@@ -277,7 +301,7 @@ export function createBridge(): FraiTubeBridge {
       if (!isProxyRequest(request)) {
         refuse()
       }
-      const response = await youtubeFetch(request.url, { method: request.method, headers: request.headers, body: request.body })
+      const response = await youtube.fetchStream(request.url, { method: request.method, headers: request.headers, body: request.body })
       return {
         status: response.status,
         statusText: response.statusText,
@@ -285,8 +309,8 @@ export function createBridge(): FraiTubeBridge {
         body: new Uint8Array(await response.arrayBuffer())
       }
     },
-    async getPlayback(videoId, fresh) {
-      const playback = await (isVideoId(videoId) ? playbacks.get(videoId, fresh === true) : refuse())
+    async getPlayback(videoId, fresh, streamRefused) {
+      const playback = await (isVideoId(videoId) ? playbacks.get(videoId, fresh === true, streamRefused === true) : refuse())
       noteVideoTitle(playback.title)
       return playback
     },

@@ -1,4 +1,5 @@
 import { Innertube } from 'youtubei.js'
+import type { Visitor } from './visitor'
 
 /** What the shared Innertube client is created with. The session is made here, without asking YouTube for its settings first. */
 export function innertubeOptions(fetchFunction: typeof fetch, userAgent: string): Parameters<typeof Innertube.create>[0] {
@@ -22,5 +23,18 @@ export function createInnertubeLoader(fetchFunction: typeof fetch, userAgent: st
       throw error
     })
     return innertube
+  }
+}
+
+/** The shared client with the settings any browser on a computer has, asking as the visitor in use. */
+export function createVisitorClient(fetchFunction: typeof fetch, userAgent: string, visitor: Visitor): () => Promise<Innertube> {
+  const load = createInnertubeLoader(fetchFunction, userAgent)
+  return async () => {
+    await visitor.open()
+    const client = await load()
+    if (visitor.number) {
+      client.session.context.client.visitorData = visitor.number
+    }
+    return client
   }
 }

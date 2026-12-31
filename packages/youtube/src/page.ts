@@ -25,6 +25,27 @@ function parseEmbedded(html: string, pattern: RegExp): unknown {
   }
 }
 
+/** The page's ytInitialData, which the mobile site writes as a quoted text with escaped characters. */
+function parseInitialData(html: string): unknown {
+  const quoted = /ytInitialData\s*=\s*'((?:[^'\\]|\\.)*)'/s.exec(html)?.[1]
+  if (quoted === undefined) {
+    return parseEmbedded(html, /ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s)
+  }
+  const json = quoted.replace(/\\(?:x([0-9a-f]{2})|u([0-9a-f]{4})|(.))/gis, (_match, byte?: string, unit?: string, character = '') => {
+    const code = byte ?? unit
+    if (code !== undefined) {
+      return String.fromCharCode(Number.parseInt(code, 16))
+    }
+    return character === 'n' ? '\n' : character
+  })
+  try {
+    return JSON.parse(json)
+  } catch {
+    // Not fatal: the data is requested separately when missing.
+    return undefined
+  }
+}
+
 /** Extracts ytcfg, the BotGuard attestation data, the player ID and the embedded player response. */
 export function parseWatchPage(html: string): WatchPage {
   const ytConfigText = /ytcfg\.set\(({.+?})\);/s.exec(html)?.[1]
@@ -44,7 +65,7 @@ export function parseWatchPage(html: string): WatchPage {
     ?? /<script[^>]+src="[^">]+player\/([^/]+)\/[^"]+\/base\.js"/.exec(html)?.[1]
 
   const playerResponse = parseEmbedded(html, /ytInitialPlayerResponse\s*=\s*(\{.+?\});/)
-  const initialData = parseEmbedded(html, /ytInitialData\s*=\s*(\{.+?\});\s*<\/script>/s)
+  const initialData = parseInitialData(html)
 
   return { ytConfig, initialAttestationData, playerId, playerResponse, initialData }
 }

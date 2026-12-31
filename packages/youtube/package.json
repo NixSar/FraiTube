@@ -9,7 +9,13 @@
     "./botguard": "./src/botguard.ts",
     "./captions": "./src/captions.ts",
     "./ids": "./src/ids.ts",
-    "./types": "./src/types.ts"
+    "./mobileSite": "./src/mobileSite.ts",
+    "./phoneBrowser": "./src/phoneBrowser.ts",
+    "./request": "./src/request.ts",
+    "./types": "./src/types.ts",
+    "./visionPro": "./src/visionPro.ts",
+    "./visitorRule": "./src/visitorRule.ts",
+    "./wayList": "./src/wayList.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json"

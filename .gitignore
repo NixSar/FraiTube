@@ -8,5 +8,5 @@ release/
 *.jks
 *.keystore
 *.apk
-FraiTube Linux.lnk
 FraiTube install.cmd
+FraiTube Experimental install.cmd

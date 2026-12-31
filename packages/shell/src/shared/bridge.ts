@@ -148,8 +148,11 @@ export interface FraiTubeBridge {
   openWindow(path: string): void
   /** Makes a request to YouTube or its video servers through the main process. */
   fetch(request: ProxyRequest): Promise<ProxyResponse>
-  /** What is needed to play one video, reused for 10 minutes unless `fresh` asks to fetch it again. */
-  getPlayback(videoId: string, fresh?: boolean): Promise<VideoPlayback>
+  /**
+   * What is needed to play one video, reused for 10 minutes unless `fresh` asks to fetch it again.
+   * `streamRefused` says that YouTube refused the stream of the video as it was given before.
+   */
+  getPlayback(videoId: string, fresh?: boolean, streamRefused?: boolean): Promise<VideoPlayback>
   /** What the watch page shows about a video, as soon as it is known, before the video can play. */
   getVideoDetails(videoId: string): Promise<VideoDetails>
   /** Mints a fresh proof of origin token for a loaded video after YouTube rejected the old one. */

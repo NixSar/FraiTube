@@ -1,17 +1,19 @@
 import type { SettingsSection } from '@fraitube/app-api/settings'
+import { waySettings } from './waySettings'
 
 export const DebugSettingKey = {
   verboseLogging: 'debug.verboseLogging'
 } as const
 
 /**
- * The Debugging section, last on the Settings page. Its switch is part of the section's panel, which
- * asks before logging turns on. The setting belongs to this device and never syncs.
+ * The Debugging section, last on the Settings page. Its switches are part of the section's panel,
+ * which asks before logging turns on. The settings belong to this device and never sync.
  */
 export const debugSettings: SettingsSection = {
   title: 'Debugging',
   settings: [
-    { key: DebugSettingKey.verboseLogging, label: 'Verbose logging', type: 'boolean', default: false, local: true, hidden: true }
+    { key: DebugSettingKey.verboseLogging, label: 'Verbose logging', type: 'boolean', default: false, local: true, hidden: true },
+    ...waySettings
   ]
 }
 

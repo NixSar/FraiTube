@@ -24,7 +24,7 @@ function relatedCards(data: unknown): unknown[] {
       const section = dig(item, 'itemSectionRenderer', 'contents')
       return section === undefined ? [item] : array(section)
     })
-    .filter((item) => dig(item, 'lockupViewModel') !== undefined)
+    .filter((item) => dig(item, 'lockupViewModel') !== undefined || dig(item, 'videoRenderer') !== undefined)
 }
 
 /**

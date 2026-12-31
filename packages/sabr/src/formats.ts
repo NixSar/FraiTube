@@ -1,8 +1,11 @@
 import type { SabrFormat } from 'googlevideo/shared-types'
+import type { MediaFile } from './files'
 
-/** A format with the name YouTube gives its audio language, for example "German" or "English original". */
 export interface StreamFormat extends SabrFormat {
+  /** The name YouTube gives the format's audio language, for example "German" or "English original". */
   audioTrackName?: string
+  /** For a video given as plain files. */
+  file?: MediaFile
 }
 
 /** One of the languages a video can be heard in. */

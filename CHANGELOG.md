@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- FraiTube can load videos from YouTube in three ways: through the desktop site, the mobile site, or the way YouTube's own app does. If YouTube blocks one, FraiTube tries the others by itself. The next video starts with whichever worked last.
+- Under Debugging in Settings you can choose the YouTube connection, and whether each one keeps the same visitor number or gets a new one for every video. Changes apply to the next video you open.
+- After you pick another audio language, jumping back plays the new language, even in parts you already watched.
+- Android: FraiTube has a new permission to see whether the phone is online. Android needs it to load videos.
+
 ## 1.3.0 - 2026-12-30
 
 - A video with more than one audio language has an audio button in the player to pick one, including dubbed and auto-dubbed ones. Videos start in their original language, and the language you pick counts for that video.

@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, ref, useId, useTemplateRef } from 'vue'
 import { DebugSettingKey, loggingAfterWarning, loggingSwitchStep, LOGGING_WARNING, sizeText } from '../../../shared/debugSettings'
 import type { LogInfo } from '../../../shared/log'
+import { waySettings } from '../../../shared/waySettings'
 import { setSetting, settings } from '../../settings'
 
 /** How often the shown size of the log is read again while the section shows. */
@@ -57,6 +58,16 @@ function answerWarning(confirmed: boolean): void {
   }
 }
 
+/** Saves a choice about reaching YouTube at once. */
+async function choose(key: string, event: Event): Promise<void> {
+  error.value = ''
+  try {
+    await setSetting(key, (event.target as HTMLSelectElement).value)
+  } catch (cause) {
+    reportError(cause)
+  }
+}
+
 function openFolder(): void {
   window.fraitube.openLogFolder?.()
 }
@@ -82,6 +93,32 @@ refresh()
 
 <template>
   <div class="panel">
+    <template
+      v-for="setting in waySettings"
+      :key="setting.key"
+    >
+      <label
+        v-if="setting.type === 'choice'"
+        class="row"
+      >
+        <span>{{ setting.label }}</span>
+        <select
+          :value="settings[setting.key]"
+          @change="choose(setting.key, $event)"
+        >
+          <option
+            v-for="option in setting.options"
+            :key="option.value"
+            :value="option.value"
+          >
+            {{ option.label }}
+          </option>
+        </select>
+      </label>
+    </template>
+    <p class="hint">
+      Choose how FraiTube loads videos from YouTube. If YouTube blocks one connection, FraiTube tries the others. YouTube recognizes you by your visitor number. FraiTube can keep the same number until YouTube blocks it, or get a new one for every video. Changes apply to the next video you open.
+    </p>
     <label class="row">
       <span>Verbose logging</span>
       <input
@@ -242,6 +279,15 @@ button.folder-link {
   text-decoration: underline;
   white-space: normal;
   overflow-wrap: anywhere;
+}
+
+select {
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-background);
+  color: var(--color-text);
+  font: inherit;
 }
 
 button:disabled {

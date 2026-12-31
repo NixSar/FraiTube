@@ -19,7 +19,9 @@ private const val FIRST_VIDEO = "SiryvrStb8E"
 
 /**
  * Plays five videos from YouTube, muted, and counts the playback tokens YouTube rejects. It needs
- * the internet, and it passes only when every video plays and no token is rejected.
+ * the internet, and it passes only when every video plays and no token is rejected. The argument way
+ * picks the way of reaching YouTube, "vision", "mobile" or "desktop", which every video must come through.
+ * Without it that is the way the app starts with, "vision".
  */
 @RunWith(AndroidJUnit4::class)
 class PlaybackTokenTest {
@@ -58,6 +60,10 @@ class PlaybackTokenTest {
 
             waitFor("the app's page", 60, "(() => window.fraitube && typeof window.fraitube.search === 'function' ? 'ready' : '')()")
 
+            val way = InstrumentationRegistry.getArguments().getString("way") ?: "vision"
+            run("(() => { window.fraitube.setSetting('debug.youtubeWay', ${JSONObject.quote(way)}).then(() => { window.__way = 'set' }); return '' })()")
+            waitFor("the way of reaching YouTube", 10, "(() => window.__way ?? '')()")
+
             // Every fresh token the player asks for after the first follows a rejection by YouTube.
             val wrapped = run(
                 """(() => {
@@ -84,7 +90,9 @@ class PlaybackTokenTest {
             var played = 0
             for (id in ids) {
                 run("(() => { location.hash = '/watch/$id'; return 'ok' })()")
-                var seconds = 0.0
+                // Seconds that really played; a video can start in its middle, where it was left before.
+                var seconds = 0
+                var position = -1.0
                 var text = ""
                 for (tick in 0 until 60) {
                     Thread.sleep(1000)
@@ -99,17 +107,33 @@ class PlaybackTokenTest {
                             })()"""
                         )
                     )
-                    seconds = state.getDouble("seconds")
+                    val now = state.getDouble("seconds")
+                    if (position >= 0 && now - position in 0.5..2.0) seconds += 1
+                    position = now
                     text = state.getString("text")
                     if (seconds >= 10) break
                 }
-                if (seconds >= 10) played += 1
-                report.append("$id played ${seconds.toInt()} s, message \"$text\"; ")
+                // Asked only of a video that played: its playback is kept, so YouTube is not asked again.
+                val came = if (seconds < 10) "nowhere" else {
+                    run(
+                        """(() => {
+                          window.__test.came = ''
+                          window.fraitube.getPlayback('$id').then(
+                            ({ files, sabr }) => { window.__test.came = files ? 'vision' : ({ 1: 'desktop', 2: 'mobile' })[sabr?.clientInfo.clientName] ?? 'nowhere' },
+                            () => { window.__test.came = 'nowhere' }
+                          )
+                          return ''
+                        })()"""
+                    )
+                    waitFor("the way of $id", 15, "(() => window.__test.came)()")
+                }
+                if (seconds >= 10 && came == way) played += 1
+                report.append("$id played $seconds s through $came, message \"$text\"; ")
                 run("(() => { document.querySelector('.player video')?.pause(); return 'ok' })()")
             }
 
             val counts = JSONObject(run("(() => JSON.stringify(window.__test))()"))
-            val summary = "played $played of ${ids.size}, rejected tokens ${counts.getInt("rejected")}, " +
+            val summary = "way $way; played $played of ${ids.size}, rejected tokens ${counts.getInt("rejected")}, " +
                 "seconds showing the limiting message ${counts.getInt("limited")}; $report"
             assertEquals(summary, ids.size, played)
             assertEquals(summary, 0, counts.getInt("rejected"))

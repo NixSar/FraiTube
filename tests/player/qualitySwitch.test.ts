@@ -3,9 +3,13 @@ import { attachPlayer, type PlayerHandle, type PlayerSource } from '../../packag
 
 type Range = [start: number, end: number, quality: string]
 
-/** Stands in for the browser's buffer: a chunk is the text "quality init" or "quality start end". */
+/**
+ * Stands in for the browser's buffer: a chunk is the text "quality init", "quality start end", or
+ * "quality part" for one that ends in the middle of a piece, which only the rest of that piece may follow.
+ */
 class FakeBuffer extends EventTarget {
   updating = false
+  unfinished = false
   ranges: Range[] = []
 
   constructor(public type: string) {
@@ -40,11 +44,20 @@ class FakeBuffer extends EventTarget {
 
   appendBuffer(data: Uint8Array): void {
     const [quality, start, end] = new TextDecoder().decode(data).split(' ')
-    if (start !== 'init') {
+    if (start === 'init' && this.unfinished) {
+      queueMicrotask(() => this.dispatchEvent(new Event('error')))
+      return
+    }
+    this.unfinished = start === 'part'
+    if (start !== 'init' && start !== 'part') {
       this.cut(Number(start), Number(end))
       this.ranges = [...this.ranges, [Number(start), Number(end), quality!] satisfies Range].sort((a, b) => a[0] - b[0])
     }
     this.finish()
+  }
+
+  abort(): void {
+    this.unfinished = false
   }
 
   private cut(from: number, to: number): void {
@@ -112,6 +125,8 @@ interface Opened {
   aborted: boolean
   /** Sends both tracks their set-up chunk and one chunk of data. */
   send(start: number, end: number): void
+  /** Sends both tracks a chunk that ends in the middle of a piece. */
+  sendPart(): void
   fail(error: Error): void
 }
 
@@ -139,6 +154,7 @@ function sourceOf(quality: string, videoMimeType = 'video/webm', audioTrack?: st
           }
           begun = true
         },
+        sendPart: () => controllers.forEach((controller) => controller.enqueue(encode(`${quality} part`))),
         fail: (error) => controllers.forEach((controller) => controller.error(error))
       }
       opened.push(entry)
@@ -255,6 +271,18 @@ describe('a quality switch', () => {
     await switched
     expect(video.currentTime).toBe(400)
     expect(picture.qualityAt(400)).toBe('1080p')
+  })
+
+  it('plays on after a jump that stops a stream in the middle of a piece', async () => {
+    await playing()
+    opened[0]!.sendPart()
+    await settle()
+    video.currentTime = 400
+    await settle()
+    opened[1]!.send(398, 405)
+    await settle()
+    expect(errors).toEqual([])
+    expect(picture.qualityAt(400)).toBe('4K')
   })
 
   it('lets the data of a jump arrive first, so the video plays before it changes quality', async () => {
@@ -376,6 +404,53 @@ describe('a language switch', () => {
     await settle()
     expect(sound.qualityAt(110)).toBe('German')
     expect(sound.ranges.some(([, , language]) => language === 'English')).toBe(false)
+  })
+
+  it('fetches the new language for a jump back while the old one plays on', async () => {
+    await switchToGerman()
+    // Over a minute is loaded, so the stream waits for room.
+    opened[1]!.send(160, 260)
+    await settle()
+    video.currentTime = 110
+    await vi.advanceTimersByTimeAsync(20)
+    expect(sound.qualityAt(110)).toBeUndefined()
+    // The picture is fetched again too, or its data would wait and hold up the sound.
+    expect(FakeMediaSource.latest.buffers[0]!.qualityAt(110)).toBeUndefined()
+    video.playTo(110.2)
+    await settle()
+    expect(opened).toHaveLength(3)
+    expect(opened[2]).toMatchObject({ quality: 'German', from: 110 })
+    opened[2]!.send(108, 120)
+    await settle()
+    expect(sound.qualityAt(110.2)).toBe('German')
+  })
+
+  it('starts the new language where the video is when stopping the old stream took a while', async () => {
+    await switchToGerman()
+    video.currentTime = 110
+    video.playTo(110.2)
+    await settle()
+    expect(opened.at(-1)).toMatchObject({ quality: 'German', from: 110.2 })
+    expect(sound.ranges.some(([, , language]) => language === 'English')).toBe(false)
+  })
+
+  it('starts one stream only for several jumps in a row', async () => {
+    await switchToGerman()
+    video.currentTime = 105
+    video.currentTime = 110
+    video.currentTime = 115
+    await settle()
+    expect(opened).toHaveLength(3)
+    expect(opened[2]).toMatchObject({ quality: 'German', from: 115 })
+  })
+
+  it('keeps a stream running when a jump back is followed by one into the new language', async () => {
+    await switchToGerman()
+    video.currentTime = 110
+    video.currentTime = 150
+    await settle()
+    expect(opened).toHaveLength(3)
+    expect(opened[2]).toMatchObject({ quality: 'German', from: 150, aborted: false })
   })
 
   it('leaves a jump inside the new language alone', async () => {

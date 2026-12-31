@@ -79,6 +79,8 @@ interface Run {
   delivered: Set<SourceBuffer>
   /** The buffers still hold another source's data, which this run's data replaces when it arrives. */
   replaces: boolean
+  /** Ends the waits of tracks that hold back while enough is buffered. */
+  waits: Set<() => void>
   /** Why the streams stopped, when they failed. */
   error?: Error
 }
@@ -93,6 +95,22 @@ interface SwitchWait {
 
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/** Waits the given time, or until the run is over. */
+function delayIn(current: Run, ms: number): Promise<void> {
+  if (current.cancelled) {
+    return Promise.resolve()
+  }
+  return new Promise((resolve) => {
+    const end = (): void => {
+      clearTimeout(timer)
+      current.waits.delete(end)
+      resolve()
+    }
+    const timer = setTimeout(end, ms)
+    current.waits.add(end)
+  })
 }
 
 function bufferedAhead(buffer: SourceBuffer, time: number): number {
@@ -143,6 +161,7 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
   let restart: Promise<void> = Promise.resolve()
   let switchWait: SwitchWait | undefined
   let latestSwitch = 0
+  let latestSeek = 0
   /** True from a switch to another source until its data has taken the place of the old source's. */
   let stale = false
   /** The language of the sound in the buffer, and up to where, in seconds, an older language is left in front of it. */
@@ -174,7 +193,7 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
           if (end > 0) {
             await waitForUpdate(buffer, () => buffer.remove(0, end))
           }
-          await delay(1000)
+          await delayIn(current, 1000)
         } finally {
           current.watch.released()
         }
@@ -200,7 +219,7 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
         current.watch.held()
         try {
           while (!current.cancelled && bufferedAhead(buffer, video.currentTime) >= aheadSeconds) {
-            await delay(POLL_MS)
+            await delayIn(current, POLL_MS)
           }
         } finally {
           current.watch.released()
@@ -255,7 +274,7 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
     const streams = source.open(Math.round(timeSeconds * 1000))
     const readers = [streams.video.getReader(), streams.audio.getReader()]
     const watch = createStallWatch()
-    const current: Run = { cancelled: false, startSeconds: timeSeconds, streams, readers, done: Promise.resolve(), watch, asking: new Set(), delivered: new Set(), replaces: stale }
+    const current: Run = { cancelled: false, startSeconds: timeSeconds, streams, readers, done: Promise.resolve(), watch, asking: new Set(), delivered: new Set(), replaces: stale, waits: new Set() }
     const stallTimer = setInterval(() => {
       const starved = [...current.asking].some((buffer) => bufferedAhead(buffer, video.currentTime) === 0)
       if (watch.stalled(starved)) {
@@ -283,6 +302,9 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
   /** Ends the run's streams, so its pumps stop. */
   function cancel(current: Run): void {
     current.cancelled = true
+    for (const end of current.waits) {
+      end()
+    }
     for (const reader of current.readers) {
       void reader.cancel().catch(() => undefined)
     }
@@ -307,12 +329,24 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
     }
     cancel(current)
     await current.done
+    // The last data may end in the middle of a piece, which no other stream's data can follow.
+    for (const buffer of [videoBuffer, audioBuffer]) {
+      if (buffer && !buffer.updating && mediaSource.readyState === 'open') {
+        buffer.abort()
+      }
+    }
   }
 
-  /** Removes what is left of an older language, when the position lies in it. */
+  /**
+   * Removes what is left of an older language, when the position lies in it. The picture goes with it: a
+   * picture loaded far ahead takes no data, and the stream sends no sound while the picture's data waits.
+   */
   async function dropOldSound(time: number): Promise<void> {
-    if (audioBuffer && time < oldSoundEnd) {
-      await waitForUpdate(audioBuffer, () => audioBuffer?.remove(0, oldSoundEnd))
+    const end = oldSoundEnd
+    if (videoBuffer && audioBuffer && time < end) {
+      for (const buffer of [audioBuffer, videoBuffer]) {
+        await waitForUpdate(buffer, () => buffer.remove(0, end))
+      }
       oldSoundEnd = 0
     }
   }
@@ -333,12 +367,13 @@ export function attachPlayer(video: HTMLVideoElement, initialSource: PlayerSourc
       return
     }
     // Restarts are chained so rapid seeks never run two streams at once; only the latest seek starts one.
-    const target = time
+    // The video may have played on through an older language meanwhile, so the stream starts where it is then.
+    const own = ++latestSeek
     restart = restart.then(async () => {
       await stop()
-      if (!destroyed && video.currentTime === target) {
-        await dropOldSound(target)
-        start(target)
+      if (!destroyed && own === latestSeek) {
+        await dropOldSound(video.currentTime)
+        start(video.currentTime)
       }
     }).catch(report)
   }

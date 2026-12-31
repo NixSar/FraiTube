@@ -34,6 +34,19 @@ describe('createPlaybackCache', () => {
     expect(load).toHaveBeenCalledTimes(2)
   })
 
+  it('does not reuse a playback from another source, and passes on that a stream was refused', async () => {
+    let source = 'mobile'
+    const load = vi.fn((videoId: string) => Promise.resolve(playable(videoId)))
+    const cache = createPlaybackCache(load, () => 0, () => source)
+
+    await cache.get('aaaaaaaaaaa', false)
+    source = 'desktop'
+    await cache.get('aaaaaaaaaaa', false)
+    expect(load).toHaveBeenCalledTimes(2)
+    await cache.get('aaaaaaaaaaa', true, true)
+    expect(load).toHaveBeenLastCalledWith('aaaaaaaaaaa', expect.any(Function), true)
+  })
+
   it('asks again about a video that cannot play, and about one that failed', async () => {
     const load = vi.fn()
       .mockResolvedValueOnce({ videoId: 'aaaaaaaaaaa', status: 'LOGIN_REQUIRED' })

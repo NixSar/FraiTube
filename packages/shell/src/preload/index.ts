@@ -12,8 +12,8 @@ const bridge: FraiTubeBridge = {
   fetch(request) {
     return ipcRenderer.invoke(IpcChannel.fetch, request)
   },
-  getPlayback(videoId, fresh) {
-    return ipcRenderer.invoke(IpcChannel.playback, videoId, fresh)
+  getPlayback(videoId, fresh, streamRefused) {
+    return ipcRenderer.invoke(IpcChannel.playback, videoId, fresh, streamRefused)
   },
   getVideoDetails(videoId) {
     return ipcRenderer.invoke(IpcChannel.videoDetails, videoId)

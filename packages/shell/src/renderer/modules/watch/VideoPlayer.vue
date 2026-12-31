@@ -33,13 +33,13 @@ import {
   qualityHeight,
   type AudioTrack,
   type Quality,
-  type SabrInput,
-  type StreamFormat
+  type StreamFormat,
+  type StreamInput
 } from '@fraitube/sabr'
 import { categoryColor, categoryNoun, isMutedAt, segmentToSkip, visibleSegments } from '@fraitube/sponsorblock'
 import type { Segment } from '@fraitube/sponsorblock/types'
 import { captionErrorText } from '@fraitube/youtube/captions'
-import type { VideoPlayback } from '@fraitube/youtube/types'
+import { streamsOf, type VideoPlayback } from '@fraitube/youtube/types'
 import { HistorySettingKey, positionToSave, resumeSeconds } from '../../../shared/history'
 import { PlayerSettingKey, readDefaultQuality, startingQuality, SUBTITLE_DEFAULTS } from '../../../shared/playerSettings'
 import { categoryModes, SponsorBlockSettingKey } from '../../../shared/sponsorBlockSettings'
@@ -177,7 +177,7 @@ const menuMaxHeight = computed(() => playerMenuMaxHeight(boxSize.value.height))
 
 let player: PlayerHandle | undefined
 let volumeControl: VolumeControl | undefined
-let input: SabrInput | undefined
+let input: StreamInput | undefined
 let formats: StreamFormat[] = []
 /** The audio track that plays, or that is being switched to. */
 let playingTrack = ''
@@ -438,20 +438,20 @@ function wantedAudioFormat(): StreamFormat | undefined {
 }
 
 /** Reads what the playback data offers. The language is that of the given track, or the original when the video does not have it. */
-function readFormats(sabr: SabrInput, track: string): void {
-  input = sabr
-  formats = listFormats(sabr)
+function readFormats(streams: StreamInput, track: string): void {
+  input = streams
+  formats = listFormats(streams)
   qualities.value = listQualities(formats, isSupported)
   audioTracks.value = listAudioTracks(formats, { isSupported })
   audioTrack.value = track
   audioTrack.value = wantedAudioFormat()?.audioTrackId ?? ''
 }
 
-/** A player source for the given video format in the chosen language, streaming from the current SABR input. */
+/** A player source for the given video format in the chosen language, streaming from the current input. */
 function buildSource(videoFormat: StreamFormat | undefined): PlayerSource | undefined {
-  const sabr = input
+  const streams = input
   const audio = wantedAudioFormat()
-  if (!sabr || !videoFormat?.mimeType || !audio?.mimeType) {
+  if (!streams || !videoFormat?.mimeType || !audio?.mimeType) {
     return undefined
   }
   const videoId = props.playback.videoId
@@ -462,7 +462,7 @@ function buildSource(videoFormat: StreamFormat | undefined): PlayerSource | unde
     audioTrack: audio.audioTrackId,
     durationSeconds: duration.value,
     live,
-    open: (startTimeMs) => openStream(sabr, {
+    open: (startTimeMs) => openStream(streams, {
       ...(!live && { startTimeMs }),
       videoFormat,
       audioFormat: audio,
@@ -473,6 +473,7 @@ function buildSource(videoFormat: StreamFormat | undefined): PlayerSource | unde
         logFailure('player', `The stream of ${videoId} stopped at ${playheadText()}${isLimitError(cause) ? ', limited by YouTube' : ''}`, cause)
         if (isLimitError(cause)) {
           limited.value = true
+          streamRefused = true
         }
         void recover()
       },
@@ -575,14 +576,20 @@ function onWaiting(): void {
   log('debug', 'player', `Waiting for data at ${playheadText()}, ${bufferedAheadText()} buffered ahead`)
 }
 
+/** True once YouTube refused the stream of the playback in use, until fresh playback data is asked for. */
+let streamRefused = false
+
 /** Fetches fresh playback data and carries the player on with it, keeping what is buffered unless the quality or language changes. */
 async function reconnect(id: number): Promise<void> {
-  const fresh = await window.fraitube.getPlayback(props.playback.videoId, true)
+  const refused = streamRefused
+  streamRefused = false
+  const fresh = await window.fraitube.getPlayback(props.playback.videoId, true, refused)
   if (id !== loadId || !player) return
-  if (!fresh.sabr) {
+  const streams = streamsOf(fresh)
+  if (!streams) {
     throw new Error(fresh.reason ?? `This video cannot be played (${fresh.status}).`)
   }
-  readFormats({ videoId: fresh.videoId, ...fresh.sabr }, audioTrack.value)
+  readFormats({ videoId: fresh.videoId, ...streams }, audioTrack.value)
   const videoFormat = wantedVideoFormat()
   const source = buildSource(videoFormat)
   if (!videoFormat || !source) {
@@ -825,6 +832,7 @@ async function load(): Promise<void> {
   recovering = false
   reconnecting.value = false
   limited.value = false
+  streamRefused = false
   qualitySwitch.reset()
   startingAt.value = undefined
   reconnectAttempt = 0
@@ -849,7 +857,8 @@ async function load(): Promise<void> {
   clearTimeout(handOverTimer)
 
   const result = props.playback
-  if (!result.sabr) {
+  const streams = streamsOf(result)
+  if (!streams) {
     input = undefined
     qualities.value = []
     audioTracks.value = []
@@ -859,7 +868,7 @@ async function load(): Promise<void> {
     return
   }
 
-  readFormats({ videoId: result.videoId, ...result.sabr }, props.startAudioTrack ?? '')
+  readFormats({ videoId: result.videoId, ...streams }, props.startAudioTrack ?? '')
   qualityChoice.value = defaultQualityChoice()
   const savedStart = await startPosition(result)
   if (id !== loadId) {

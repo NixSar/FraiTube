@@ -12,6 +12,8 @@ const HEART = String.fromCodePoint(0x2764)
 /** Where a video's comments start, or YouTube's notice that they are turned off. */
 export interface CommentsSection {
   token?: string
+  /** The number of comments, where YouTube gives it before the first page. */
+  countText?: string
   turnedOffText: string
 }
 
@@ -24,17 +26,17 @@ export interface RawCommentPage {
   sortTokens: Partial<Record<CommentSort, string>>
 }
 
-/** The comment pages a video handed out: first-page tokens of each order, and YouTube's tokens by the IDs pages hold. */
-export interface CommentPages {
+/** The comment pages a video handed out: first-page tokens of each order, and what loads each page by the ID it was given. */
+export interface CommentPages<Page = string> {
   commentSortTokens: Partial<Record<CommentSort, string>>
-  commentTokens: Map<string, string>
+  commentTokens: Map<string, Page>
 }
 
 /**
  * The comment pages of a video whose details are fetched again, for example to reconnect its stream.
  * The pages it already handed out stay, so the comments shown can still load their next page and replies.
  */
-export function keptCommentPages(previous: CommentPages | undefined): CommentPages {
+export function keptCommentPages<Page = string>(previous: CommentPages<Page> | undefined): CommentPages<Page> {
   return {
     commentSortTokens: { ...previous?.commentSortTokens },
     commentTokens: previous?.commentTokens ?? new Map()
@@ -62,11 +64,38 @@ export function readCommentsSection(data: unknown): CommentsSection {
   for (const item of contents) {
     const token = continuationToken(item)
     if (token) {
-      return { token, turnedOffText: '' }
+      const countText = text(dig(section, 'header', 'commentsHeaderRenderer', 'countText'))
+      return { token, ...(countText && { countText }), turnedOffText: '' }
     }
   }
   const message = contents.map((item) => text(dig(item, 'messageRenderer', 'text')).trim()).find(Boolean)
   return { turnedOffText: message ?? COMMENTS_OFF_TEXT }
+}
+
+/** The start of a comments token's order field, right after the video's ID, and the order's own byte. */
+const ORDER_FIELD = 0x30
+const TOP_ORDER = 0
+const NEWEST_ORDER = 1
+
+/**
+ * The token of a video's newest comments, made from the one of its top comments, for a site that offers
+ * no menu to choose the order from. Undefined when the token is not built as expected.
+ */
+export function newestToken(topToken: string, videoId: string): string | undefined {
+  let bytes: string
+  try {
+    bytes = atob(decodeURIComponent(topToken).replaceAll('-', '+').replaceAll('_', '/'))
+  } catch {
+    return undefined
+  }
+  const before = `${String.fromCharCode(0x22, videoId.length)}${videoId}${String.fromCharCode(ORDER_FIELD)}`
+  const at = bytes.indexOf(before + String.fromCharCode(TOP_ORDER))
+  if (at < 0) {
+    return undefined
+  }
+  const place = at + before.length
+  const changed = bytes.slice(0, place) + String.fromCharCode(NEWEST_ORDER) + bytes.slice(place + 1)
+  return encodeURIComponent(btoa(changed).replaceAll('+', '-').replaceAll('/', '_'))
 }
 
 /** Entity payloads by key, from a response's framework updates. */

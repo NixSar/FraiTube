@@ -14,15 +14,33 @@ import java.net.URL
 import org.json.JSONObject
 
 /**
- * A web view that is never shown. Its page has the address https://www.youtube.com/ and holds nothing
- * of the app: YouTube's playback token is made there, and YouTube's player script runs there. The
- * page is loaded anew for every task, and every request it makes goes through [NativeRequests].
- *
- * The page and its requests carry the web view's own browser name: YouTube compares the name with
- * the browser the token is made in, and rejects the token when the two differ.
+ * The site a hidden page has the address of, the browser name the page and its requests carry, and its
+ * size in pixels. With an `engine` its requests go through Chrome's own network code.
  */
-internal class HiddenPage(private val context: Context) {
-    private val userAgent: String = WebSettings.getDefaultUserAgent(context)
+internal class HiddenSite(val host: String, val userAgent: String, val width: Int, val height: Int, val engine: NetworkEngine?) {
+    companion object {
+        /** YouTube's mobile site, on this phone's screen held upright. */
+        fun mobile(context: Context, engine: NetworkEngine?): HiddenSite {
+            val screen = context.resources.displayMetrics
+            val width = minOf(screen.widthPixels, screen.heightPixels)
+            val height = maxOf(screen.widthPixels, screen.heightPixels)
+            return HiddenSite("m.youtube.com", phoneUserAgent(context), width, height, engine)
+        }
+
+        /** YouTube's desktop site, on a desktop screen, under the web view's own name. */
+        fun desktop(context: Context) = HiddenSite("www.youtube.com", WebSettings.getDefaultUserAgent(context), 1920, 1080, null)
+    }
+}
+
+/**
+ * A web view that is never shown. Its page has the address of one of YouTube's sites and holds nothing
+ * of the app: YouTube's playback token is made there, and YouTube's player script runs there. The
+ * page is loaded anew for every task, and every request the token needs goes through [NativeRequests].
+ *
+ * The page and its requests carry one browser name: YouTube compares the name with the browser the
+ * token is made in, and rejects the token when the two differ.
+ */
+internal class HiddenPage(private val context: Context, private val site: HiddenSite) {
 
     private class Task(val kind: String, val payload: String, val done: (Boolean, String) -> Unit) {
         /** Handed to the page with the task, and expected back with its answer. */
@@ -36,15 +54,15 @@ internal class HiddenPage(private val context: Context) {
     @Volatile
     private var current: Task? = null
 
-    private val requests = NativeRequests(userAgent, ::isAllowed, extraHeaders = { url ->
-        if (url.host == YOUTUBE_HOST) YOUTUBE_HEADERS else emptyMap()
-    })
+    private val requests = NativeRequests(site.userAgent, ::isAllowed, engine = site.engine)
 
     private val html: String by lazy {
         context.assets.open("$WEB_ASSETS/hidden.html").bufferedReader().use { it.readText() }.replace("\"./", "\"$ASSET_PATH")
     }
 
-    private val webView: WebView by lazy { createWebView() }
+    /** Made for the first task, so a page that is never used costs nothing. */
+    private val madeView = lazy { createWebView() }
+    private val webView: WebView by madeView
 
     /** Runs a task in a freshly loaded page, after the tasks already waiting. The answer arrives on the main thread. */
     fun run(kind: String, payload: String, done: (Boolean, String) -> Unit) {
@@ -58,7 +76,9 @@ internal class HiddenPage(private val context: Context) {
         main.removeCallbacksAndMessages(null)
         current = null
         queue.clear()
-        webView.destroy()
+        if (madeView.isInitialized()) {
+            webView.destroy()
+        }
     }
 
     private fun next() {
@@ -71,7 +91,7 @@ internal class HiddenPage(private val context: Context) {
             return
         }
         current = task
-        webView.loadDataWithBaseURL(BASE_URL, html, "text/html", "utf-8", null)
+        webView.loadDataWithBaseURL("https://${site.host}/", html, "text/html", "utf-8", null)
         main.postDelayed({ finish(task, false, "The hidden page did not answer in time") }, TIMEOUT_MS)
     }
 
@@ -90,8 +110,8 @@ internal class HiddenPage(private val context: Context) {
         view.settings.javaScriptEnabled = true
         view.settings.allowFileAccess = false
         view.settings.allowContentAccess = false
-        // The size of a desktop screen, as on the desktop app.
-        view.layout(0, 0, 1920, 1080)
+        view.settings.userAgentString = site.userAgent
+        view.layout(0, 0, site.width, site.height)
         view.addJavascriptInterface(Bridge(), "FraiTubeHidden")
         view.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
@@ -99,7 +119,9 @@ internal class HiddenPage(private val context: Context) {
                 return when {
                     // The page itself, which is handed to the web view as text.
                     request.isForMainFrame && request.url.scheme != "https" && request.url.scheme != "http" -> null
-                    request.url.host != YOUTUBE_HOST -> emptyResponse(403, "Blocked")
+                    request.url.host != site.host -> emptyResponse(403, "Blocked")
+                    // On a phone without NetworkEngine these go out through the web view's own network code.
+                    path == "/" || path == "/watch" || path == "/youtubei/v1/player" -> null
                     path.startsWith(NET_PATH) -> requests.answer(path.removePrefix(NET_PATH))
                     path.startsWith(ASSET_PATH) -> assetResponse(context, path.removePrefix(ASSET_PATH))
                     else -> emptyResponse(403, "Blocked")
@@ -144,26 +166,17 @@ internal class HiddenPage(private val context: Context) {
         fun request(details: String, bodyBase64: String): String = requests.register(details, bodyBase64)
     }
 
+    /** The site itself, the script of the token maker, and the service that signs the token. */
+    private fun isAllowed(url: URL): Boolean =
+        url.protocol == "https" && url.port == -1 && url.userInfo == null && (
+            url.host == site.host ||
+                url.host == "www.google.com" && url.path.startsWith("/js/") ||
+                url.host == "jnn-pa.googleapis.com"
+            )
+
     private companion object {
-        const val YOUTUBE_HOST = "www.youtube.com"
-        const val BASE_URL = "https://$YOUTUBE_HOST/"
         const val ASSET_PATH = "/_fraitube/"
         const val NET_PATH = "/_fraitube/net/"
         const val TIMEOUT_MS = 60_000L
-
-        /** What youtube.com's own pages send with their requests. */
-        val YOUTUBE_HEADERS = mapOf(
-            "Origin" to "https://$YOUTUBE_HOST",
-            "Referer" to BASE_URL,
-            "X-Youtube-Bootstrap-Logged-In" to "false"
-        )
-
-        /** YouTube itself, the script of the token maker, and the service that signs the token. */
-        fun isAllowed(url: URL): Boolean =
-            url.protocol == "https" && url.port == -1 && url.userInfo == null && (
-                url.host == YOUTUBE_HOST ||
-                    url.host == "www.google.com" && url.path.startsWith("/js/") ||
-                    url.host == "jnn-pa.googleapis.com"
-                )
     }
 }

@@ -1,6 +1,7 @@
 import { ipcMain, session, type Session } from 'electron'
-import { createYoutube } from '@fraitube/youtube'
+import { createYoutube, type MintPoToken } from '@fraitube/youtube'
 import { isPlaylistId, isVideoId } from '@fraitube/youtube/ids'
+import { VISION_USER_AGENT } from '@fraitube/youtube/visionPro'
 import { isChannelId } from '@fraitube/subscriptions'
 import {
   IpcChannel,
@@ -16,6 +17,7 @@ import {
 } from '../shared/bridge'
 import { logged, loggingFetch, type LogWriter } from '../shared/log'
 import { playbackOutcome } from '../shared/logTexts'
+import type { WayChoices } from '../shared/waySettings'
 import { fromAppWindow } from './appWindow'
 import {
   CAPTION_URL_PATTERNS,
@@ -26,15 +28,16 @@ import {
   pageRequestHeaders,
   YOUTUBE_ACCEPT_LANGUAGES
 } from './headers'
+import { createPhoneVisits } from './phone'
 import { createPlaybackCache } from './playbackCache'
-import { createPoTokenMinter } from './potoken'
+import { createDesktopMinter, createPhoneMinter } from './potoken'
 
 /**
- * All YouTube traffic goes through Chromium's network stack on an in-memory session
- * that never keeps cookies, so nothing ties one request to the next.
+ * All YouTube traffic goes through Chromium's network stack on in-memory sessions
+ * that never keep cookies. Every way of reaching YouTube has a session of its own.
  */
-function createYoutubeSession(userAgent: string): Session {
-  const youtubeSession = session.fromPartition('youtube', { cache: false })
+function createPlainSession(name: string, userAgent: string): Session {
+  const youtubeSession = session.fromPartition(name, { cache: false })
   youtubeSession.setUserAgent(userAgent, YOUTUBE_ACCEPT_LANGUAGES)
   youtubeSession.setPermissionCheckHandler(() => false)
   youtubeSession.setPermissionRequestHandler((_webContents, _permission, callback) => callback(false))
@@ -47,6 +50,12 @@ function createYoutubeSession(userAgent: string): Session {
     }
     callback({ responseHeaders: headers })
   })
+  return youtubeSession
+}
+
+/** The session of the desktop site, whose pages and subtitles are asked for as a browser asks for them. */
+function createDesktopSession(userAgent: string): Session {
+  const youtubeSession = createPlainSession('youtube', userAgent)
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone
   // A session has one header listener, so it handles both kinds of request.
   const urls = [...PAGE_URL_PATTERNS, ...CAPTION_URL_PATTERNS]
@@ -69,14 +78,33 @@ export interface YoutubeAccess {
 }
 
 /** Registers the YouTube handlers and returns what other main process modules use of the connection. */
-export function registerNetworkHandlers(userAgent: string, log: LogWriter): YoutubeAccess {
-  const youtubeSession = createYoutubeSession(userAgent)
-  const youtubeFetch = loggingFetch((input, init) => youtubeSession.fetch(input instanceof URL ? input.href : input, init), log)
-  const mintPoToken = createPoTokenMinter(userAgent)
+export function registerNetworkHandlers(userAgent: string, log: LogWriter, choices: WayChoices): YoutubeAccess {
+  const fetchThrough = (through: Session, part: string): typeof fetch =>
+    loggingFetch((input, init) => through.fetch(input instanceof URL ? input.href : input, init), log, part)
+  const youtubeFetch = fetchThrough(createDesktopSession(userAgent), 'net-desktop')
+  const phone = createPhoneVisits(process.versions.chrome, (fetcher) => loggingFetch(fetcher, log, 'net-mobile'))
+  /** A token maker that writes how each token went. */
+  const loggedMinter = (mint: MintPoToken): MintPoToken => (request) => logged(log, 'token', 'Playback token', () => mint(request))
   const youtube = createYoutube({
-    userAgent,
-    fetch: youtubeFetch,
-    mintPoToken: (request) => logged(log, 'token', 'Playback token', () => mintPoToken(request))
+    ...choices,
+    log: (message) => log.write('info', 'youtube', message),
+    connections: {
+      desktop: {
+        userAgent,
+        fetch: youtubeFetch,
+        mintPoToken: loggedMinter(createDesktopMinter(userAgent))
+      },
+      mobile: {
+        userAgent: phone.userAgent,
+        fetch: phone.fetch,
+        visits: phone,
+        mintPoToken: loggedMinter(createPhoneMinter(process.versions.chrome))
+      },
+      vision: {
+        userAgent: VISION_USER_AGENT,
+        fetch: fetchThrough(createPlainSession('youtube-vision', VISION_USER_AGENT), 'net-vision')
+      }
+    }
   })
   youtube.startSession()
 
@@ -85,7 +113,7 @@ export function registerNetworkHandlers(userAgent: string, log: LogWriter): Yout
       throw new Error('Request refused')
     }
 
-    const response = await youtubeFetch(request.url, {
+    const response = await youtube.fetchStream(request.url, {
       method: request.method,
       headers: request.headers,
       body: request.body
@@ -99,13 +127,15 @@ export function registerNetworkHandlers(userAgent: string, log: LogWriter): Yout
     }
   })
 
-  const playbacks = createPlaybackCache((videoId, onDetails) =>
-    logged(log, 'playback', `Playback data for ${videoId}`, () => youtube.getPlayback(videoId, onDetails), playbackOutcome))
-  ipcMain.handle(IpcChannel.playback, (event, videoId: unknown, fresh: unknown) => {
-    if (!fromAppWindow(event) || !isVideoId(videoId) || (fresh !== undefined && typeof fresh !== 'boolean')) {
+  const playbacks = createPlaybackCache((videoId, onDetails, streamRefused) =>
+    logged(log, 'playback', `Playback data for ${videoId}`, () => youtube.getPlayback(videoId, onDetails, streamRefused), playbackOutcome),
+  Date.now, choices.way)
+  const isFlag = (value: unknown): boolean => value === undefined || typeof value === 'boolean'
+  ipcMain.handle(IpcChannel.playback, (event, videoId: unknown, fresh: unknown, streamRefused: unknown) => {
+    if (!fromAppWindow(event) || !isVideoId(videoId) || !isFlag(fresh) || !isFlag(streamRefused)) {
       throw new Error('Request refused')
     }
-    return playbacks.get(videoId, fresh === true)
+    return playbacks.get(videoId, fresh === true, streamRefused === true)
   })
 
   ipcMain.handle(IpcChannel.videoDetails, (event, videoId: unknown) => {

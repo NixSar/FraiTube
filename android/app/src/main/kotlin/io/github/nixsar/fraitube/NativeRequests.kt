@@ -26,6 +26,24 @@ internal fun desktopUserAgent(context: Context): String {
 }
 
 /**
+ * The browser name videos are played under: Chrome for Android of the web view's own version. Chrome
+ * writes "Android 10; K" on every phone.
+ */
+internal fun phoneUserAgent(context: Context): String {
+    val major = Regex("Chrome/(\\d+)").find(WebSettings.getDefaultUserAgent(context))?.groupValues?.get(1) ?: "138"
+    return "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Mobile Safari/537.36"
+}
+
+/** The browser name of an Apple Vision Pro, the same one the page names in what it asks for. */
+internal const val VISION_USER_AGENT =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15"
+
+/** True for the addresses the mobile site is used from: the site itself, its search suggestions and its video servers. */
+internal fun isPlaybackAddress(url: URL): Boolean =
+    url.protocol == "https" && url.port == -1 && url.userInfo == null &&
+        (url.host == "m.youtube.com" || url.host == "suggestqueries-clients6.youtube.com" || url.host.endsWith(".googlevideo.com"))
+
+/**
  * True for https addresses on YouTube, its search suggestions server or its video servers, the only
  * hosts the app page may reach.
  */
@@ -110,13 +128,15 @@ internal fun connectFollowingRedirects(
  * Makes the network requests a page asks for. A page registers a request with its body and gets an
  * ID; it then fetches its own address with that ID, and the answer streams back as that fetch's body.
  * The real status and headers travel in headers of their own, since a web view answer cannot carry
- * every status.
+ * every status. With an `engine` the requests go through Chrome's own network code. With `handsCookies`
+ * the page also gets the cookies an answer sets; the app itself keeps none.
  */
 internal class NativeRequests(
     private val userAgent: String,
     private val allowed: (URL) -> Boolean,
     private val methods: Set<String> = setOf("GET", "POST"),
-    private val extraHeaders: (URL) -> Map<String, String> = { emptyMap() }
+    private val engine: NetworkEngine? = null,
+    private val handsCookies: Boolean = false
 ) {
     private class Pending(val url: URL, val method: String, val headers: Map<String, String>, val body: ByteArray?)
 
@@ -156,9 +176,14 @@ internal class NativeRequests(
     }
 
     private fun perform(request: Pending): WebResourceResponse {
-        val connection = connectFollowingRedirects(request.url, request.method, request.body, allowed) { connection, url ->
+        if (engine != null) {
+            val headers = request.headers.filterKeys { it.lowercase() !in SKIPPED_REQUEST_HEADERS } + ("User-Agent" to userAgent)
+            val answer = engine.open(request.url, request.method, headers, request.body, allowed)
+            return respond(answer.status, answer.statusText, answer.headers, answer.body)
+        }
+        val connection = connectFollowingRedirects(request.url, request.method, request.body, allowed) { connection, _ ->
             var namesLanguage = false
-            for ((name, value) in request.headers + extraHeaders(url)) {
+            for ((name, value) in request.headers) {
                 val lower = name.lowercase()
                 if (lower !in SKIPPED_REQUEST_HEADERS) {
                     connection.setRequestProperty(name, value)
@@ -170,20 +195,13 @@ internal class NativeRequests(
                 connection.setRequestProperty("Accept-Language", "en-US,en")
             }
         }
-        return respond(connection, connection.responseCode)
-    }
-
-    private fun respond(connection: HttpURLConnection, status: Int): WebResourceResponse {
-        val headers = JSONArray()
+        val status = connection.responseCode
+        val headers = mutableListOf<Pair<String, String>>()
         for ((name, values) in connection.headerFields) {
-            if (name == null || name.lowercase() in SKIPPED_RESPONSE_HEADERS) {
-                continue
-            }
-            for (value in values) {
-                headers.put(JSONArray().put(name).put(value))
+            if (name != null) {
+                values.forEach { headers.add(name to it) }
             }
         }
-
         val stream: InputStream = (if (status >= 400) connection.errorStream else connection.inputStream)
             ?: ByteArrayInputStream(ByteArray(0))
         val closing = object : FilterInputStream(stream) {
@@ -193,6 +211,19 @@ internal class NativeRequests(
             }
         }
 
+        return respond(status, connection.responseMessage ?: "", headers, closing)
+    }
+
+    private fun respond(status: Int, statusText: String, headers: List<Pair<String, String>>, body: InputStream): WebResourceResponse {
+        val handed = JSONArray()
+        for ((name, value) in headers) {
+            val lower = name.lowercase()
+            if (lower == "set-cookie" && handsCookies) {
+                handed.put(JSONArray().put("x-fraitube-cookie").put(encode(value)))
+            } else if (lower !in SKIPPED_RESPONSE_HEADERS) {
+                handed.put(JSONArray().put(name).put(value))
+            }
+        }
         return WebResourceResponse(
             "application/octet-stream",
             null,
@@ -201,10 +232,10 @@ internal class NativeRequests(
             mapOf(
                 "Cache-Control" to "no-store",
                 "x-fraitube-status" to status.toString(),
-                "x-fraitube-status-text" to encode(connection.responseMessage ?: ""),
-                "x-fraitube-headers" to encode(headers.toString())
+                "x-fraitube-status-text" to encode(statusText),
+                "x-fraitube-headers" to encode(handed.toString())
             ),
-            closing
+            body
         )
     }
 

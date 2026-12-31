@@ -2,11 +2,15 @@ import { SabrStream } from 'googlevideo/sabr-stream'
 import type { FormatStream, SabrFormat } from 'googlevideo/shared-types'
 import { base64ToU8, buildSabrFormat } from 'googlevideo/utils'
 import { createBackoffTracker, waitMs, type BackoffTracker } from './backoff'
+import { BackoffLoopError, StreamRefusedError } from './errors'
+import type { ByteRange } from './fileIndex'
+import { openFiles, type FileTrack, type MediaFile } from './files'
 import type { StreamFormat } from './formats'
 import { createRefusalCounter } from './refusal'
 
 export type { SabrFormat }
 export { BACKOFF_LOOP_LIMIT, createBackoffTracker, type BackoffTracker } from './backoff'
+export { BackoffLoopError, isLimitError, StreamRefusedError } from './errors'
 export { REFUSAL_LIMIT, createRefusalCounter, type RefusalCounter } from './refusal'
 export {
   listAudioTracks,
@@ -30,11 +34,19 @@ export interface SabrInput {
   formats: Record<string, unknown>[]
 }
 
+/** What YouTube returned for a video it gives as plain files, one for each format. */
+export interface FileInput {
+  videoId: string
+  formats: Record<string, unknown>[]
+}
+
+export type StreamInput = SabrInput | FileInput
+
 export interface OpenOptions {
   /** Left out for a live stream, which then starts at its live edge. */
   startTimeMs?: number
-  videoFormat: SabrFormat
-  audioFormat: SabrFormat
+  videoFormat: StreamFormat
+  audioFormat: StreamFormat
   fetch: typeof fetch
   /** Mints a fresh proof of origin token when YouTube rejects the current one. */
   mintPoToken?: () => Promise<string>
@@ -47,27 +59,6 @@ export interface OpenOptions {
 
 /** The stream protection status with which the server rejects a proof of origin token. */
 const PROTECTION_REJECTED = 3
-
-/** The stream stopped because the server refused its requests. */
-export class StreamRefusedError extends Error {
-  constructor() {
-    super('The video server refused the stream')
-    this.name = 'StreamRefusedError'
-  }
-}
-
-/** True for an error that says YouTube refused the stream or held its data back. */
-export function isLimitError(error: unknown): boolean {
-  return error instanceof StreamRefusedError || error instanceof BackoffLoopError
-}
-
-/** The stream stopped because the server kept asking it to wait. A fresh playback usually fixes this. */
-export class BackoffLoopError extends Error {
-  constructor() {
-    super('The video server kept asking to wait')
-    this.name = 'BackoffLoopError'
-  }
-}
 
 // Back-off owed by each video's streams, so a restart after a seek or quality switch still waits.
 const trackers = new WeakMap<SabrInput, BackoffTracker>()
@@ -87,19 +78,50 @@ export interface OpenedStream {
   abort(): void
 }
 
-/** Converts YouTube's adaptive formats into the shape the SABR protocol uses, with the names of their languages. */
-export function listFormats(input: SabrInput): StreamFormat[] {
+function readRange(value: unknown): ByteRange | undefined {
+  const range = value as { start?: string; end?: string } | undefined
+  return range?.end === undefined ? undefined : { start: Number(range.start ?? 0), end: Number(range.end) }
+}
+
+function readFile(format: Record<string, unknown>): MediaFile | undefined {
+  const { url, initRange, indexRange, contentLength } = format
+  return typeof url === 'string' ? { url, init: readRange(initRange), index: readRange(indexRange), size: Number(contentLength ?? 0) } : undefined
+}
+
+/** Converts YouTube's adaptive formats into the shape the SABR protocol uses, with the names of their languages and their files. */
+export function listFormats(input: StreamInput): StreamFormat[] {
   return input.formats.map((format) => {
     const name = (format as { audioTrack?: { displayName?: unknown } }).audioTrack?.displayName
-    return { ...buildSabrFormat(format as unknown as FormatStream), ...(typeof name === 'string' && name !== '' && { audioTrackName: name }) }
+    const file = readFile(format)
+    return {
+      ...buildSabrFormat(format as unknown as FormatStream),
+      ...(typeof name === 'string' && name !== '' && { audioTrackName: name }),
+      ...(file && { file })
+    }
   })
+}
+
+function fileTrack({ file, bitrate }: StreamFormat): FileTrack {
+  if (!file) {
+    throw new Error('YouTube gave no file for this format')
+  }
+  return { file, bitrate }
+}
+
+/** Opens the chosen formats of a video, starting at the given time, in the manner YouTube gave it. */
+export function openStream(input: StreamInput, options: OpenOptions): OpenedStream {
+  if ('serverAbrStreamingUrl' in input) {
+    return openSabr(input, options)
+  }
+  const { startTimeMs, videoFormat, audioFormat, fetch, onError } = options
+  return openFiles({ startTimeMs, video: fileTrack(videoFormat), audio: fileTrack(audioFormat), fetch, onError })
 }
 
 /**
  * Opens a SABR stream for the chosen formats, starting at the given time.
  * A token minted after a rejection and fresh streaming data are stored on `input`, so later streams of the same video start with them.
  */
-export function openStream(input: SabrInput, options: OpenOptions): OpenedStream {
+function openSabr(input: SabrInput, options: OpenOptions): OpenedStream {
   const { mintPoToken, reloadStreaming } = options
   const tracker = trackerFor(input)
   const stopped = new AbortController()

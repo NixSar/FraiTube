@@ -1,4 +1,4 @@
-/** Shapes shared between the main process and the renderer. Everything here is plain, serializable data, with one helper that picks a part of it. */
+/** Shapes shared between the main process and the renderer. Everything here is plain, serializable data, with helpers that pick a part of it. */
 
 /** One adaptive format exactly as YouTube sends it in `streamingData.adaptiveFormats`. */
 export type RawFormat = Record<string, unknown>
@@ -39,12 +39,24 @@ export interface VideoDetails {
   upNext: VideoResult[]
 }
 
+/** A video given as plain files: every format has an address of its own, where a live one hands out its newest pieces. */
+export interface FileSource {
+  formats: RawFormat[]
+}
+
 export interface VideoPlayback extends VideoDetails {
   /** YouTube's playability status, `OK` when the video can play. */
   status: string
   reason?: string
+  /** A playable video has either this or `files`. */
   sabr?: SabrSource
+  files?: FileSource
   captions: CaptionTrack[]
+}
+
+/** What a video plays from, or undefined when it cannot play. */
+export function streamsOf(playback: VideoPlayback): SabrSource | FileSource | undefined {
+  return playback.sabr ?? playback.files
 }
 
 /** The details part of a video's playback. */
