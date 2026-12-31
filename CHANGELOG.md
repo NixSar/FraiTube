@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.4.0 - 2026-12-31
 
 - FraiTube can load videos from YouTube in three ways: through the desktop site, the mobile site, or the way YouTube's own app does. If YouTube blocks one, FraiTube tries the others by itself. The next video starts with whichever worked last.
 - Under Debugging in Settings you can choose the YouTube connection, and whether each one keeps the same visitor number or gets a new one for every video. Changes apply to the next video you open.
