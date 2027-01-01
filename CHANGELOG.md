@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.0 - 2027-01-01
 
 - Sync data can be encrypted, so the storage provider cannot read it. FraiTube asks once, and it can be turned on and off under Encryption in the Sync settings. Your other devices need the code shown there, typed or scanned with the phone.
 - Once encryption is on, your other devices send nothing until you enter the code there, and then send what changed meanwhile. Update FraiTube on them first: changes made on 1.4.0 or older stay on that device until then.
