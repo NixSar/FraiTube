@@ -45,6 +45,11 @@ export async function readFile(path: string): Promise<Uint8Array> {
   return fromBase64(call('readFile', path) as string)
 }
 
+/** The size is not told: the Android side copies in no file that is too large to be read. */
+export async function stat(): Promise<{ size: number }> {
+  return { size: 0 }
+}
+
 export async function writeFile(path: string, data: Uint8Array): Promise<void> {
   call('writeFile', path, toBase64(data))
 }

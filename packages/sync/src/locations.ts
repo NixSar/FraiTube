@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process'
-import { access, constants, mkdir, stat } from 'node:fs/promises'
+import { access, constants, mkdir, rm, rmdir, stat } from 'node:fs/promises'
 import { delimiter, isAbsolute, join } from 'node:path'
-import type { SyncEngine } from './engine'
-import { SYNC_ROOT_FOLDER } from './format'
+import type { SyncEngine, SyncRunOptions } from './engine'
+import { isCarriedName, isComputerId, isSyncFileName, MAX_SYNC_FILE_BYTES, SYNC_ROOT_FOLDER } from './format'
 import type { SyncResult } from './types'
 
 /** Longest rclone executable path accepted. */
@@ -76,12 +76,47 @@ export function remoteRoot(remoteName: string): string {
   return `${remoteName}${SYNC_ROOT_FOLDER}`
 }
 
-/** The rclone commands of one sync: create the remote folder, fetch the others' folders, send the own folder. */
-export function rcloneCommands(root: string, staging: string, computerId: string): { prepare: string[]; download: string[]; upload: string[] } {
+/** The sync file names in what `rclone lsf` prints, one path below the sync folder in each line, by computer ID. */
+function parseRemoteFiles(output: string): Map<string, string[]> {
+  const listed = new Map<string, string[]>()
+  for (const line of output.split(/\r?\n/)) {
+    const [id = '', name = '', ...deeper] = line.split('/')
+    if (isComputerId(id) && isCarriedName(name) && deeper.length === 0) {
+      listed.set(id, [...listed.get(id) ?? [], name])
+    }
+  }
+  return listed
+}
+
+/** Files named in one rclone command, which keeps it well below the longest one Windows runs. */
+const DELETIONS_PER_COMMAND = 100
+
+/** The rclone commands that delete files of other computers, each named in full. */
+export function rcloneDeletions(root: string, toDelete: SyncResult['toDelete']): string[][] {
+  const includes = Object.entries(toDelete).flatMap(([id, names]) => names.map((name) => {
+    // Anything else could be a pattern that also fits other files.
+    if (!isComputerId(id) || !isSyncFileName(name)) {
+      throw new Error('Not a sync file')
+    }
+    return ['--include', `/${id}/${name}`]
+  }))
+  const commands: string[][] = []
+  for (let start = 0; start < includes.length; start += DELETIONS_PER_COMMAND) {
+    commands.push(['delete', root, ...includes.slice(start, start + DELETIONS_PER_COMMAND).flat()])
+  }
+  return commands
+}
+
+/**
+ * The rclone commands of one sync: create the remote folder, fetch the others' folders, list the names in
+ * them, send the own folder. A file too large to be a sync file is only listed.
+ */
+export function rcloneCommands(root: string, staging: string, computerId: string): { prepare: string[]; download: string[]; list: string[]; upload: string[] } {
   return {
     prepare: ['mkdir', root],
     // The own folder is left out, so only this computer ever changes it.
-    download: ['sync', root, staging, '--exclude', `/${computerId}/**`],
+    download: ['sync', root, staging, '--exclude', `/${computerId}/**`, '--max-size', `${MAX_SYNC_FILE_BYTES / 1024 / 1024}M`],
+    list: ['lsf', root, '--recursive', '--files-only', '--exclude', `/${computerId}/**`],
     upload: ['sync', join(staging, computerId), `${root}/${computerId}`]
   }
 }
@@ -110,7 +145,7 @@ export async function listRemotes(program: string, run: RunCommand = runCommand)
 }
 
 /** Syncs through a folder, which holds a FraiTube folder with one folder per computer. */
-export async function syncWithFolder(engine: SyncEngine, folder: string): Promise<SyncResult> {
+export async function syncWithFolder(engine: SyncEngine, folder: string, runOptions: SyncRunOptions = {}): Promise<SyncResult> {
   if (!isAbsolute(folder)) {
     throw new Error('Choose a sync folder')
   }
@@ -120,7 +155,20 @@ export async function syncWithFolder(engine: SyncEngine, folder: string): Promis
   }
   const root = join(folder, SYNC_ROOT_FOLDER)
   await mkdir(root, { recursive: true })
-  return engine.run(root)
+  const result = await engine.run(root, runOptions)
+  if (result.stopped || runOptions.lookOnly) {
+    return result
+  }
+  for (const [id, names] of Object.entries(result.toDelete)) {
+    for (const name of names) {
+      await rm(join(root, id, name), { force: true })
+    }
+  }
+  if (runOptions.remove) {
+    // Fails, and may, when the folder holds something else.
+    await rmdir(join(root, runOptions.remove.id)).catch(() => undefined)
+  }
+  return result
 }
 
 export interface RcloneSyncOptions {
@@ -135,7 +183,7 @@ export interface RcloneSyncOptions {
 }
 
 /** Syncs through the FraiTube folder of an rclone remote, mirrored in a local staging folder. */
-export async function syncWithRclone(engine: SyncEngine, options: RcloneSyncOptions): Promise<SyncResult> {
+export async function syncWithRclone(engine: SyncEngine, options: RcloneSyncOptions, runOptions: SyncRunOptions = {}): Promise<SyncResult> {
   if (!isRcloneProgram(options.program)) {
     throw new Error('rclone was not found. Choose the rclone executable.')
   }
@@ -143,11 +191,22 @@ export async function syncWithRclone(engine: SyncEngine, options: RcloneSyncOpti
     throw new Error('Choose an rclone remote')
   }
   const run = options.run ?? runCommand
-  const commands = rcloneCommands(remoteRoot(options.remoteName), options.staging, options.computerId)
+  const root = remoteRoot(options.remoteName)
+  const commands = rcloneCommands(root, options.staging, options.computerId)
   await mkdir(join(options.staging, options.computerId), { recursive: true })
   await run(options.program, commands.prepare)
   await run(options.program, commands.download)
-  const result = await engine.run(options.staging)
-  await run(options.program, commands.upload)
+  const listed = parseRemoteFiles(await run(options.program, commands.list))
+  const result = await engine.run(options.staging, { ...runOptions, listed })
+  if (result.stopped || runOptions.lookOnly) {
+    return result
+  }
+  if (!result.deleteOnly) {
+    await run(options.program, commands.upload)
+  }
+  // Only now, when what this computer took over has arrived.
+  for (const command of rcloneDeletions(root, result.toDelete)) {
+    await run(options.program, command)
+  }
   return result
 }

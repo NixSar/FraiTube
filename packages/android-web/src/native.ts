@@ -68,9 +68,12 @@ export interface AppNative extends NativeRequests {
   syncFile(op: string, path: string, arg: string): string
   /**
    * Opens Android's folder picker for the sync folder and keeps the access to it. The answer arrives
-   * through `fraitubeNativeResult`: the folder's name, or an empty text when none was chosen.
+   * through `fraitubeNativeResult`: the folder's name, or an empty text when none was chosen. The folder
+   * is used only after `useSyncFolder`.
    */
   chooseSyncFolder(callId: string): void
+  /** Syncs through the folder just picked from now on. Call it once the changed sync place is noted. */
+  useSyncFolder(): void
   /**
    * Saves the WebDAV password for an address; an empty password removes it. The Android side keeps the
    * password with its address and sends it only there. Answers with an empty text, or the error.
@@ -78,11 +81,19 @@ export interface AppNative extends NativeRequests {
   setSyncPassword(address: string, password: string): string
   /** Whether a password is saved for this very address. */
   hasSyncPassword(address: string): boolean
+  /** Saves the sync code, encrypted by Android; an empty text removes it. Answers with an empty text, or the error. */
+  setSyncCode(code: string): string
+  /** The saved sync code, or an empty text. */
+  getSyncCode(): string
+  /** The name the phone goes by. */
+  deviceName(): string
   /**
    * Copies sync files between the private sync folder and the place the phone syncs through: "pull"
-   * brings the other computers' files in, "push" sends this phone's out. The details are JSON with the
+   * brings the other computers' files in, "push" sends this phone's out, and "delete" deletes the files
+   * of other computers that the details name by computer ID as "files". The details are JSON with the
    * mode ("folder" or "webdav"), the computer ID and, for WebDAV, the address and user name. The
-   * answer arrives through `fraitubeNativeResult`: an empty text, or the error.
+   * answer arrives through `fraitubeNativeResult`: for "pull", JSON with the names listed at the place
+   * by computer ID, otherwise an empty text, or the error.
    */
   syncTransfer(callId: string, direction: string, details: string): void
   /** Asks a yes or no question in a dialog. The answer arrives through `fraitubeNativeResult`: "yes", or an empty text. */

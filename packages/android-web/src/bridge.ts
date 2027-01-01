@@ -247,6 +247,7 @@ export function createBridge(): FraiTubeBridge {
     storage,
     settings,
     tables: syncedTables(schemas),
+    deviceName: native.deviceName(),
     pickerOpen,
     announceStatus(status) {
       if (!status.running) {
@@ -557,12 +558,19 @@ export function createBridge(): FraiTubeBridge {
       if (settings.get(SyncSettingKey.place) !== '') {
         settings.set(SyncSettingKey.place, CHANGED_SYNC_PLACE)
       }
+      native.useSyncFolder()
       return name
     },
     // rclone exists only on the desktop.
     chooseRcloneProgram: async () => undefined,
     listRcloneRemotes: async () => ({ remotes: [] }),
     onSyncStatusChanged: syncStatusChanged.listen,
+    encryptSync: (evenUnread) => sync.turnOn(evenUnread === true),
+    syncUnencrypted: (evenUnread) => sync.turnOff(evenUnread === true),
+    enterSyncCode: (code) => sync.enterCode(code),
+    newSyncCode: (evenUnread) => sync.newCode(evenUnread === true),
+    getSyncCode: () => sync.code(),
+    removeSyncDevice: (id, evenUnread) => sync.removeDevice(id, evenUnread === true),
     hasWebdavPassword: async () => native.hasSyncPassword(String(settings.get(SyncSettingKey.webdavAddress))),
     async setWebdavPassword(password) {
       if (typeof password !== 'string' || password.length > MAX_WEBDAV_TEXT_LENGTH) {
@@ -599,6 +607,6 @@ export function createBridge(): FraiTubeBridge {
   return logCalls(bridge, log, 'call', {
     silent: ['fetch', 'log', 'getLogInfo', 'deleteLog', 'getSettings', 'saveHistoryPosition'],
     firstOnly: ['setSetting'],
-    secret: ['setWebdavPassword']
+    secret: ['setWebdavPassword', 'enterSyncCode']
   })
 }

@@ -19,6 +19,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -62,7 +63,8 @@ private class FullscreenFrame(context: Context, private val webView: BackgroundW
 internal class PlayerWindow(
     private val activity: Activity,
     private val container: FrameLayout,
-    private val webView: BackgroundWebView
+    private val webView: BackgroundWebView,
+    private val cameraAccess: CameraAccess
 ) {
     private var hasVideo = false
     private var playing = false
@@ -83,9 +85,16 @@ internal class PlayerWindow(
     /** An empty picture: a video with no frame yet shows the player's own background through it. */
     private val blankPoster = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888)
 
-    /** Handles the page's wish to show one of its parts fullscreen, and keeps Android's own placeholder off a video that has no picture yet. */
+    /**
+     * Handles the page's wish to show one of its parts fullscreen, keeps Android's own placeholder off a
+     * video that has no picture yet, and passes on the page's wish to use the camera.
+     */
     val chromeClient = object : WebChromeClient() {
         override fun getDefaultVideoPoster(): Bitmap = blankPoster
+
+        override fun onPermissionRequest(request: PermissionRequest) = cameraAccess.onRequest(request)
+
+        override fun onPermissionRequestCanceled(request: PermissionRequest) = cameraAccess.onCanceled(request)
 
         override fun onShowCustomView(view: View, callback: CustomViewCallback) {
             if (fullscreenView != null) {

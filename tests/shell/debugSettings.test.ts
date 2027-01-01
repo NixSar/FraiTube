@@ -90,7 +90,7 @@ describe('log texts', () => {
   })
 
   it('tells how a sync ended', () => {
-    const status = { mode: 'folder' as const, running: false, sent: 2, received: 3, computers: 2, unreadable: 0 }
+    const status = { mode: 'folder' as const, running: false, sent: 2, received: 3, computers: 2, unreadable: 0, encryption: 'off' as const, asked: false, mayContinue: false, stoppedBy: [], devices: [] }
     expect(syncOutcome(status)).toBe('Sync through folder done: sent 2, received 3, 2 computers, 0 unreadable files')
     expect(syncOutcome({ ...status, lastError: 'The folder is gone' })).toBe('Sync through folder failed: The folder is gone')
   })

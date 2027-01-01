@@ -10,6 +10,15 @@
     <!-- An update downloaded from GitHub is handed to Android's installer, which asks the user first. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
+    <!-- Asked for only when the user scans the QR code of a sync code. A device without a camera can do without. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera.autofocus"
+        android:required="false" />
+
     <!-- Held by this app alone: it guards the play and pause wishes the playback notification sends. It carries the app's ID. -->
     <permission
         android:name="${applicationId}.permission.INTERNAL"

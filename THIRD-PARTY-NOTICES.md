@@ -11,6 +11,8 @@ FraiTube uses the following software and data. Each keeps its own license.
 | [vue-router](https://github.com/vuejs/router) | 5.5.1 | MIT | Copyright (c) 2019-present Eduardo San Martin Morote |
 | [Electron](https://github.com/electron/electron) | 45.4.1 | MIT | Copyright (c) Electron contributors, Copyright (c) 2013-2020 GitHub Inc. |
 | [fflate](https://github.com/101arrowz/fflate) | 0.8.2 | MIT | Copyright (c) 2023 Arjun Barrett |
+| [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) | 2.0.4 | MIT | Copyright (c) 2009 Kazuhiko Arase |
+| [jsQR](https://github.com/cozmo/jsQR) | 1.4.0 | Apache 2.0 | Copyright Cosmo Wolfe and the jsQR contributors |
 | [meriyah](https://github.com/meriyah/meriyah) | 7.4.3 | ISC | Copyright (c) 2019 and later, KFlash and others |
 | [protobuf-es](https://github.com/bufbuild/protobuf-es) | 2.17.0 | Apache 2.0 and BSD 3-Clause | Copyright Buf Technologies, Inc. |
 | [OkHttp](https://github.com/square/okhttp) (Android app) | 4.12.0 | Apache 2.0 | Copyright Square, Inc. |
@@ -22,7 +24,7 @@ FraiTube uses the following software and data. Each keeps its own license.
 
 ## MIT License
 
-Applies to youtubei.js, googlevideo, bgutils-js, Vue, vue-router, Electron and fflate, each under the copyright notice listed above.
+Applies to youtubei.js, googlevideo, bgutils-js, Vue, vue-router, Electron, fflate and qrcode-generator, each under the copyright notice listed above.
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -44,7 +46,7 @@ SOFTWARE.
 
 ## Apache License 2.0
 
-Applies to protobuf-es, OkHttp, Okio, the Kotlin standard library and JetBrains annotations, each under the copyright notice listed above. The license text is at https://www.apache.org/licenses/LICENSE-2.0.
+Applies to jsQR, protobuf-es, OkHttp, Okio, the Kotlin standard library and JetBrains annotations, each under the copyright notice listed above. The license text is at https://www.apache.org/licenses/LICENSE-2.0.
 
 Licensed under the Apache License, Version 2.0 (the "License"); you may not use these files except in compliance with the License. Unless required by applicable law or agreed to in writing, software distributed under the License is distributed on an "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied. See the License for the specific language governing permissions and limitations under the License.
 

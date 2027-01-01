@@ -1,9 +1,22 @@
 package io.github.nixsar.fraitube
 
+import android.content.ContentProvider
+import android.content.ContentResolver
+import android.content.ContentValues
+import android.content.Context
+import android.content.pm.ProviderInfo
+import android.database.Cursor
+import android.database.MatrixCursor
+import android.net.Uri
+import android.os.Bundle
+import android.os.ParcelFileDescriptor
+import android.provider.DocumentsContract
+import android.provider.DocumentsContract.Document
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.io.IOException
+import java.io.RandomAccessFile
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -139,6 +152,86 @@ class SyncTest {
     }
 
     @Test
+    fun nothingIsSentToAFolderPickedDuringASync() {
+        val preferences = context.getSharedPreferences("sync-test", Context.MODE_PRIVATE)
+        preferences.edit().clear().commit()
+        val folder = SyncFolder(preferences)
+        folder.pick("content://a")
+        assertNull(folder.use())
+        assertEquals("content://a", folder.forStep("pull"))
+        folder.pick("content://b")
+        // Until the page has noted the change, a sync goes on with the folder used before.
+        assertEquals("content://a", folder.forStep("push"))
+        assertEquals("content://a", folder.use())
+        assertNull(folder.use())
+        for (direction in listOf("push", "delete")) {
+            try {
+                folder.forStep(direction)
+                fail("$direction went to a folder nobody looked at")
+            } catch (error: IOException) {
+                assertTrue(error.message!!.contains("changed during the sync"))
+            }
+        }
+        assertEquals("content://b", folder.forStep("pull"))
+        assertEquals("content://b", folder.forStep("push"))
+        preferences.edit().clear().commit()
+    }
+
+    /** A storage app whose answers are given, the last one again and again. */
+    private class Listing(private val answers: MutableList<Bundle>, private val size: Int = 0) : ContentProvider() {
+        override fun onCreate() = true
+
+        override fun query(uri: Uri, projection: Array<String>?, selection: String?, args: Array<String>?, order: String?): Cursor {
+            val cursor = MatrixCursor(arrayOf(Document.COLUMN_DOCUMENT_ID, Document.COLUMN_DISPLAY_NAME, Document.COLUMN_MIME_TYPE))
+            cursor.addRow(arrayOf("id", "file", "application/octet-stream"))
+            cursor.extras = if (answers.size > 1) answers.removeAt(0) else answers[0]
+            return cursor
+        }
+
+        override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
+            val file = File(context!!.cacheDir, "sync-test-far/large")
+            RandomAccessFile(file, "rw").use { it.setLength(size.toLong()) }
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+
+        override fun getType(uri: Uri): String? = null
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+        override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
+    }
+
+    private fun folderOf(provider: ContentProvider): FolderRemote {
+        provider.attachInfo(context, ProviderInfo().apply { authority = "sync.test" })
+        return FolderRemote(ContentResolver.wrap(provider), DocumentsContract.buildTreeDocumentUri("sync.test", "root"), 700)
+    }
+
+    @Test
+    fun aFolderListThatIsNotWholeIsNeverTakenForAll() {
+        val loading = Bundle().apply { putBoolean(DocumentsContract.EXTRA_LOADING, true) }
+        val failed = Bundle().apply { putString(DocumentsContract.EXTRA_ERROR, "offline") }
+        for (answer in listOf(loading, failed)) {
+            try {
+                folderOf(Listing(mutableListOf(answer))).list(emptyList())
+                fail("An unfinished list was taken for all")
+            } catch (error: IOException) {
+                assertTrue(error.message!!.startsWith("The sync folder"))
+            }
+        }
+        assertEquals(listOf("file"), folderOf(Listing(mutableListOf(loading, Bundle()))).list(emptyList()).map { it.name })
+    }
+
+    @Test
+    fun aFileLargerThanASyncFileIsNotCopiedIn() {
+        val remote = folderOf(Listing(mutableListOf(Bundle()), SyncTransfer.MAX_UNPACKED_BYTES.toInt() + 1))
+        try {
+            remote.read(listOf("file"), File(local, "part"))
+            fail("A file that is too large was copied in")
+        } catch (error: IOException) {
+            assertEquals("The sync file is too large", error.message)
+        }
+    }
+
+    @Test
     fun copiesThroughWebDav() {
         val remote = WebDavRemote(server.url("/dav/files/tester/").toString(), "tester", "pass word")
         copiesInAndOut(
@@ -232,6 +325,54 @@ class SyncTest {
         assertEquals(listOf(FILE_3, "notes.txt"), File(far, "FraiTube/$OWN").list()!!.sorted())
     }
 
+    /** A file shaped as the page writes encrypted ones: the magic text, the length at byte 16, 32 bytes in all, and the locked part. */
+    private fun sealed(length: Int): ByteArray =
+        java.nio.ByteBuffer.allocate(32 + length).put("FTSYNC2\n".toByteArray()).putInt(16, length).array()
+
+    @Test
+    fun encryptedFilesAreCarriedAndCutOffOnesSkipped() {
+        val name = "000001700000004-0000.ftsync"
+        File(far, "FraiTube/$OTHER").mkdirs()
+        File(far, "FraiTube/$OTHER/$name").writeBytes(sealed(500).copyOf(300))
+        val transfer = SyncTransfer(local, DiskRemote(far), OWN)
+        // The page is told of the file all the same, so it knows that the other devices encrypt.
+        assertEquals(mapOf(OTHER to setOf(name)), transfer.pull())
+        assertEquals(0, File(local, OTHER).list()!!.size)
+        File(far, "FraiTube/$OTHER/$name").writeBytes(sealed(500))
+        transfer.pull()
+        assertEquals(listOf(name), File(local, OTHER).list()!!.toList())
+
+        File(local, OWN).mkdirs()
+        File(local, "$OWN/$name").writeBytes(sealed(500))
+        val notice = "000001700000005-0000.ftnote"
+        File(local, "$OWN/$notice").writeBytes(sealed(500))
+        File(far, "FraiTube/$OTHER/$notice").writeBytes(sealed(500))
+        transfer.push()
+        transfer.pull()
+        assertTrue(File(far, "FraiTube/$OWN/$name").isFile)
+        assertTrue(File(far, "FraiTube/$OWN/$notice").isFile)
+        assertEquals(listOf(name, notice), File(local, OTHER).list()!!.sorted())
+    }
+
+    @Test
+    fun onlyTheNamedFilesOfOtherComputersAreDeleted() {
+        File(far, "FraiTube/$OTHER").mkdirs()
+        File(far, "FraiTube/$OTHER/$FILE_1").writeBytes(pack("one"))
+        File(far, "FraiTube/$OTHER/$FILE_2").writeBytes(pack("arrived meanwhile"))
+        val transfer = SyncTransfer(local, DiskRemote(far), OWN)
+        transfer.delete(mapOf(OTHER to listOf(FILE_1)))
+        assertEquals(listOf(FILE_2), File(far, "FraiTube/$OTHER").list()!!.toList())
+        for ((id, name) in listOf(OWN to FILE_2, "notes" to FILE_2, "" to FILE_2, OTHER to "notes.txt", OTHER to "")) {
+            try {
+                transfer.delete(mapOf(id to listOf(name)))
+            } catch (error: IllegalArgumentException) {
+                // Refused, as it must be.
+                continue
+            }
+            fail("'$name' of '$id' must be refused")
+        }
+    }
+
     @Test
     fun theLocalCopyOfAComputerGoneFromTheRemotePlaceIsDropped() {
         File(far, "FraiTube").mkdirs()
@@ -266,6 +407,23 @@ class SyncTest {
                 assertEquals("The WebDAV server listed a name that cannot be used", error.message)
             }
         }
+    }
+
+    @Test
+    fun aWebDavListThatWasCutOffIsRefused() {
+        val start = "<D:multistatus xmlns:D=\"DAV:\">"
+        val entry = "<D:response><D:href>/dav/a</D:href></D:response>"
+        for (xml in listOf(start, start + entry, "$start$entry<D:response><D:href>/dav", "")) {
+            try {
+                WebDavRemote.parseList(xml.byteInputStream(), "/dav/")
+                fail("A list that was cut off was taken for all: $xml")
+            } catch (error: org.xmlpull.v1.XmlPullParserException) {
+                // Refused, as it must be.
+            } catch (error: IOException) {
+                // Refused by the parser itself.
+            }
+        }
+        assertEquals(listOf("a"), WebDavRemote.parseList("$start$entry</D:multistatus>".byteInputStream(), "/dav/").map { it.name })
     }
 
     @Test

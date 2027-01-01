@@ -1,5 +1,6 @@
 package io.github.nixsar.fraitube
 
+import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
 import java.util.zip.GZIPInputStream
@@ -39,8 +40,12 @@ internal class SyncTransfer(private val localRoot: File, private val remote: Syn
         require(COMPUTER_ID.matches(ownId)) { "Invalid computer ID" }
     }
 
-    /** Brings the local copies of the other computers' folders in step with the remote place. */
-    fun pull() {
+    /**
+     * Brings the local copies of the other computers' folders in step with the remote place. Returns the
+     * names of the files listed there for each of them, also of those that could not be fetched.
+     */
+    fun pull(): Map<String, Set<String>> {
+        val listed = mutableMapOf<String, Set<String>>()
         remote.makeFolder(listOf(ROOT))
         val computers = remote.list(listOf(ROOT)).filter { it.isFolder && COMPUTER_ID.matches(it.name) && it.name != ownId }
         // A computer whose folder is gone from the remote place is no longer merged from an old local copy.
@@ -51,6 +56,7 @@ internal class SyncTransfer(private val localRoot: File, private val remote: Syn
                 throw IOException("The sync folder could not be written")
             }
             val names = remote.list(listOf(ROOT, entry.name)).filter { !it.isFolder && SYNC_FILE.matches(it.name) }.map { it.name }.toSet()
+            listed[entry.name] = names
             for (name in names) {
                 val target = File(folder, name)
                 if (!target.exists()) {
@@ -64,7 +70,7 @@ internal class SyncTransfer(private val localRoot: File, private val remote: Syn
                         continue
                     }
                     // A cut-off or damaged download is dropped, so the next run fetches it again.
-                    if (!unpacks(part)) {
+                    if (!isWhole(name, part)) {
                         part.delete()
                         continue
                     }
@@ -80,6 +86,7 @@ internal class SyncTransfer(private val localRoot: File, private val remote: Syn
                 }
             }
         }
+        return listed
     }
 
     /** Removes the local copy of every other computer that the remote place no longer lists. */
@@ -98,9 +105,7 @@ internal class SyncTransfer(private val localRoot: File, private val remote: Syn
         remote.makeFolder(listOf(ROOT))
         remote.makeFolder(listOf(ROOT, ownId))
         // Only names shaped like sync files, or like one being sent, are ever touched in the remote place.
-        val there = remote.list(listOf(ROOT, ownId))
-            .filter { !it.isFolder && (SYNC_FILE.matches(it.name) || SYNC_FILE.matches(it.name.removeSuffix(".tmp"))) }
-            .map { it.name }.toSet()
+        val there = remote.list(listOf(ROOT, ownId)).filter(::isOurs).map { it.name }.toSet()
         for (name in names.sorted()) {
             if (name !in there) {
                 // Sent under another name first, so no other computer ever reads half a file.
@@ -116,7 +121,39 @@ internal class SyncTransfer(private val localRoot: File, private val remote: Syn
         }
     }
 
-    /** True when the file is a whole gzip file, as every sync file is. */
+    /** Deletes sync files of other computers, by computer ID. Call it once the phone's own files have arrived. */
+    fun delete(files: Map<String, List<String>>) {
+        for ((computerId, names) in files) {
+            require(COMPUTER_ID.matches(computerId) && computerId != ownId) { "Invalid computer ID" }
+            require(names.all(SYNC_FILE::matches)) { "Not a sync file" }
+        }
+        for ((computerId, names) in files) {
+            for (name in names) {
+                remote.delete(listOf(ROOT, computerId, name))
+            }
+        }
+    }
+
+    /** True for a sync file, or one being sent. */
+    private fun isOurs(entry: SyncRemote.Entry): Boolean =
+        !entry.isFolder && (SYNC_FILE.matches(entry.name) || SYNC_FILE.matches(entry.name.removeSuffix(".tmp")))
+
+    /** True when a fetched file is whole. An encrypted one, or a notice, tells its length in its unlocked start, as the page writes it. */
+    private fun isWhole(name: String, file: File): Boolean = if (name.endsWith(READABLE_ENDING)) unpacks(file) else isWholeEncrypted(file)
+
+    private fun isWholeEncrypted(file: File): Boolean = try {
+        DataInputStream(file.inputStream()).use { stream ->
+            val magic = ByteArray(ENCRYPTED_MAGIC.length)
+            stream.readFully(magic)
+            stream.readFully(ByteArray(ENCRYPTED_LENGTH_AT - magic.size))
+            val length = stream.readInt().toLong()
+            String(magic, Charsets.US_ASCII) == ENCRYPTED_MAGIC && length > 0 && file.length() == ENCRYPTED_HEADER_BYTES + length
+        }
+    } catch (error: IOException) {
+        false
+    }
+
+    /** True when the file is a whole gzip file, as every readable sync file is. */
     private fun unpacks(file: File): Boolean = try {
         GZIPInputStream(file.inputStream()).use { stream ->
             val buffer = ByteArray(64 * 1024)
@@ -144,6 +181,12 @@ internal class SyncTransfer(private val localRoot: File, private val remote: Syn
         /** The folder inside the sync place that holds one folder per computer, as on the desktop. */
         const val ROOT = "FraiTube"
         val COMPUTER_ID = Regex("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
-        val SYNC_FILE = Regex("^\\d{15}-\\d{4}\\.json\\.gz$")
+        private const val READABLE_ENDING = ".json.gz"
+        val SYNC_FILE = Regex("^\\d{15}-\\d{4}(\\.json\\.gz|\\.ftsync|\\.ftnote)$")
+
+        /** The unlocked start of an encrypted sync file, as in the page's sync format. */
+        private const val ENCRYPTED_MAGIC = "FTSYNC2\n"
+        private const val ENCRYPTED_LENGTH_AT = 16
+        private const val ENCRYPTED_HEADER_BYTES = 32L
     }
 }

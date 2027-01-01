@@ -107,6 +107,12 @@ export const IpcChannel = {
   syncStatusChanged: 'sync:status-changed',
   webdavHasPassword: 'sync:webdav-has-password',
   webdavSetPassword: 'sync:webdav-set-password',
+  encryptSync: 'sync:encrypt',
+  syncUnencrypted: 'sync:unencrypted',
+  enterSyncCode: 'sync:enter-code',
+  newSyncCode: 'sync:new-code',
+  getSyncCode: 'sync:get-code',
+  removeSyncDevice: 'sync:remove-device',
   backupStatus: 'backup:status',
   createBackup: 'backup:create',
   restoreBackup: 'backup:restore',
@@ -310,6 +316,25 @@ export interface FraiTubeBridge {
   chooseRcloneProgram(): Promise<string | undefined>
   /** The remotes configured in rclone, or why they could not be listed. */
   listRcloneRemotes(): Promise<RcloneRemotes>
+  /**
+   * Turns the encryption of sync data on, with a new sync code. When the other devices encrypt already,
+   * nothing is turned on and this device waits for their code. A file that cannot be read stops it, and
+   * the status names the device, unless `evenUnread` is true; what is only in that file is then lost.
+   */
+  encryptSync(evenUnread: boolean): Promise<SyncStatus>
+  /**
+   * Syncs without encryption from now on: turns it off, goes on without it once it was turned off on
+   * another device, or starts without it. A file that cannot be read stops it as above.
+   */
+  syncUnencrypted(evenUnread: boolean): Promise<SyncStatus>
+  /** Takes the sync code of the other devices. Fails, with nothing changed, when it is not theirs. */
+  enterSyncCode(code: string): Promise<SyncStatus>
+  /** Replaces the sync code. The other devices then ask for the new one. On a waiting device, a readable file that cannot be read stops it as above. */
+  newSyncCode(evenUnread: boolean): Promise<SyncStatus>
+  /** The sync code, for showing it. Undefined without one. */
+  getSyncCode(): Promise<string | undefined>
+  /** Takes over what a device no longer used has sent and deletes its sync files, also ones this device cannot read when `evenUnread` is true. */
+  removeSyncDevice(id: string, evenUnread: boolean): Promise<SyncStatus>
   /** Calls the listener whenever the sync status changes. Returns a function that stops listening. */
   onSyncStatusChanged(listener: (status: SyncStatus) => void): () => void
   /** True in the phone app. Absent on the desktop. */

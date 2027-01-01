@@ -288,6 +288,24 @@ const bridge: FraiTubeBridge = {
   setWebdavPassword(password) {
     return ipcRenderer.invoke(IpcChannel.webdavSetPassword, password)
   },
+  encryptSync(evenUnread) {
+    return ipcRenderer.invoke(IpcChannel.encryptSync, evenUnread)
+  },
+  syncUnencrypted(evenUnread) {
+    return ipcRenderer.invoke(IpcChannel.syncUnencrypted, evenUnread)
+  },
+  enterSyncCode(code) {
+    return ipcRenderer.invoke(IpcChannel.enterSyncCode, code)
+  },
+  newSyncCode(evenUnread) {
+    return ipcRenderer.invoke(IpcChannel.newSyncCode, evenUnread)
+  },
+  getSyncCode() {
+    return ipcRenderer.invoke(IpcChannel.getSyncCode)
+  },
+  removeSyncDevice(id, evenUnread) {
+    return ipcRenderer.invoke(IpcChannel.removeSyncDevice, id, evenUnread)
+  },
   onSyncStatusChanged(listener) {
     const handler = (_event: IpcRendererEvent, status: SyncStatus): void => listener(status)
     ipcRenderer.on(IpcChannel.syncStatusChanged, handler)

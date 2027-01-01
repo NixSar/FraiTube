@@ -65,7 +65,7 @@ describe('backup and restore', () => {
     writeFileSync(join(dir, backupFileName(new Date(1234))), archive)
 
     const { manifest, database } = readBackup(new Uint8Array(readFileSync(join(dir, backupFileName(new Date(1234))))))
-    expect(manifest).toEqual({ format: 'fraitube-backup', version: 1, appVersion: '0.0.0', createdAt: 1234, modules: { app: 1, sync: 1 } })
+    expect(manifest).toEqual({ format: 'fraitube-backup', version: 1, appVersion: '0.0.0', createdAt: 1234, modules: { app: 1, sync: 2 } })
 
     writeFileSync(join(dir, 'copy.db'), database)
     const copy = new DatabaseSync(join(dir, 'copy.db'))

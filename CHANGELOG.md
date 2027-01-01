@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Sync data can be encrypted, so the storage provider cannot read it. FraiTube asks once, and it can be turned on and off under Encryption in the Sync settings. Your other devices need the code shown there, typed or scanned with the phone.
+- Once encryption is on, your other devices send nothing until you enter the code there, and then send what changed meanwhile. Update FraiTube on them first: changes made on 1.4.0 or older stay on that device until then.
+- When you turn encryption off, each other device asks before it continues without it.
+- A device on which you set up sync sends nothing until you choose whether to encrypt.
+- The Sync settings list your other devices, and one you no longer use can be removed.
+- "Make a new code" replaces the code, for example after losing a phone.
+- FraiTube deletes its old readable sync files. Copies in the provider's trash or version history have to be deleted there.
+- Android: FraiTube asks for the camera when you press "Scan" to read a sync code.
+
 ## 1.4.0 - 2026-12-31
 
 - FraiTube can load videos from YouTube in three ways: through the desktop site, the mobile site, or the way YouTube's own app does. If YouTube blocks one, FraiTube tries the others by itself. The next video starts with whichever worked last.

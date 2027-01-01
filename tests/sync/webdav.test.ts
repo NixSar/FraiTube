@@ -5,7 +5,9 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import type { SyncEngine } from '../../packages/sync/src/engine'
+import { deriveSyncKey, sealSyncFile } from '../../packages/sync/src/encryption'
+import type { SyncEngine, SyncRunOptions } from '../../packages/sync/src/engine'
+import type { SyncResult } from '../../packages/sync/src/types'
 import { parseWebdavAddress, parseWebdavList, pullFromWebdav, pushToWebdav, syncWithWebdav, WebdavRemote } from '../../packages/sync/src/webdav'
 import { TEST_DATA_DIR } from '../paths'
 
@@ -22,10 +24,12 @@ const folders = new Set<string>()
 const files = new Map<string, Buffer>()
 const logins = new Set<string>()
 let refuse = false
+let noWrites = false
 let server: Server
 let address = ''
 let staging = ''
 
+const result: SyncResult = { sent: 0, received: 0, computers: 1, unreadable: 0, changedKeys: {}, devices: [], encrypted: false, toDelete: {} }
 const parent = (path: string): string => path.slice(0, path.lastIndexOf('/'))
 const pack = (text: string): Buffer => gzipSync(text)
 const unpack = (file: string): string => gunzipSync(readFileSync(file)).toString('utf8')
@@ -35,6 +39,7 @@ beforeEach(async () => {
   files.clear()
   logins.clear()
   refuse = false
+  noWrites = false
   for (const folder of ['/dav', '/dav/files', ROOT]) folders.add(folder)
   server = createServer((request, response) => {
     const parts: Buffer[] = []
@@ -65,6 +70,7 @@ beforeEach(async () => {
           folders.add(path)
           return answer(201)
         case 'PUT':
+          if (noWrites) return answer(507)
           if (!folders.has(parent(path))) return answer(409)
           files.set(path, Buffer.concat(parts))
           return answer(201)
@@ -172,16 +178,87 @@ describe('WebDAV sync', () => {
     expect(readdirSync(staging)).toEqual([OWN])
   })
 
-  it('copies out also when the engine fails after writing this computer\'s file', async () => {
+  it('sends nothing, also nothing left from an earlier run, when the engine fails or stops', async () => {
+    const options = { address, user: 'tester', password: 'pass word', staging, computerId: OWN }
+    mkdirSync(join(staging, OWN), { recursive: true })
+    writeFileSync(join(staging, OWN, FILE_1), pack('mine'))
+    await expect(syncWithWebdav({ run: () => Promise.reject(new Error('reading failed')) }, options)).rejects.toThrow('reading failed')
+    for (const stopped of ['code', 'notice', 'unread'] as const) {
+      await syncWithWebdav({ run: async () => ({ ...result, stopped, toDelete: { [OTHER]: [FILE_1] } }) }, options)
+    }
+    expect(files.size).toBe(0)
+  })
+
+  it('tells the engine of every file listed, also one that cannot be fetched', async () => {
+    const name = '000001700000004-0000.ftsync'
+    folders.add(`${ROOT}/FraiTube`)
+    folders.add(`${ROOT}/FraiTube/${OTHER}`)
+    files.set(`${ROOT}/FraiTube/${OTHER}/${name}`, Buffer.from('damaged'))
+    let given: SyncRunOptions = {}
+    await syncWithWebdav({
+      async run(_root, options = {}) {
+        given = options
+        return result
+      }
+    }, { address, user: 'tester', password: 'pass word', staging, computerId: OWN })
+    expect(readdirSync(join(staging, OTHER))).toEqual([])
+    expect(given.listed?.get(OTHER)).toEqual([name])
+  })
+
+  it('carries encrypted files and notices, and drops a cut-off one until it is whole', async () => {
+    const name = '000001700000004-0000.ftsync'
+    const key = await deriveSyncKey('K7QF-M2XD-9TRW-HB4N')
+    const sealed = Buffer.from(await sealSyncFile({ format: 'fraitube-sync', version: 1, computerId: OTHER, createdAt: 1, changes: [] }, name, key))
+    folders.add(`${ROOT}/FraiTube`)
+    folders.add(`${ROOT}/FraiTube/${OTHER}`)
+    files.set(`${ROOT}/FraiTube/${OTHER}/${name}`, sealed.subarray(0, 500))
+    await pullFromWebdav(remote(), staging, OWN)
+    expect(readdirSync(join(staging, OTHER))).toEqual([])
+    files.set(`${ROOT}/FraiTube/${OTHER}/${name}`, sealed)
+    await pullFromWebdav(remote(), staging, OWN)
+    expect(readdirSync(join(staging, OTHER))).toEqual([name])
+
+    mkdirSync(join(staging, OWN))
+    writeFileSync(join(staging, OWN, name), sealed)
+    await pushToWebdav(remote(), staging, OWN)
+    expect(files.has(`${ROOT}/FraiTube/${OWN}/${name}`)).toBe(true)
+
+    const notice = '000001700000005-0000.ftnote'
+    writeFileSync(join(staging, OWN, notice), sealed)
+    files.set(`${ROOT}/FraiTube/${OTHER}/${notice}`, sealed)
+    await pushToWebdav(remote(), staging, OWN)
+    await pullFromWebdav(remote(), staging, OWN)
+    expect(files.has(`${ROOT}/FraiTube/${OWN}/${notice}`)).toBe(true)
+    expect(readdirSync(join(staging, OTHER)).sort()).toEqual([name, notice])
+  })
+
+  it('deletes files of other computers only once this computer\'s file arrived, and only those told', async () => {
+    folders.add(`${ROOT}/FraiTube`)
+    folders.add(`${ROOT}/FraiTube/${OTHER}`)
+    files.set(`${ROOT}/FraiTube/${OTHER}/${FILE_1}`, pack('one'))
+    files.set(`${ROOT}/FraiTube/${OTHER}/${FILE_3}`, pack('arrived meanwhile'))
+    files.set(`${ROOT}/FraiTube/${OTHER}/notes.txt`, Buffer.from('not a sync file'))
+    const options = { address, user: 'tester', password: 'pass word', staging, computerId: OWN }
     const engine: SyncEngine = {
       async run(root) {
-        mkdirSync(join(root, OWN), { recursive: true })
-        writeFileSync(join(root, OWN, FILE_1), pack('mine'))
-        throw new Error('reading the others failed')
+        writeFileSync(join(root, OWN, FILE_2), pack('taken over'))
+        return { ...result, toDelete: { [OTHER]: [FILE_1] } }
       }
     }
-    await expect(syncWithWebdav(engine, { address, user: 'tester', password: 'pass word', staging, computerId: OWN })).rejects.toThrow('reading the others failed')
-    expect(files.has(`${ROOT}/FraiTube/${OWN}/${FILE_1}`)).toBe(true)
+    noWrites = true
+    await expect(syncWithWebdav(engine, options)).rejects.toThrow('is full')
+    expect(files.has(`${ROOT}/FraiTube/${OTHER}/${FILE_1}`)).toBe(true)
+    noWrites = false
+    await syncWithWebdav(engine, options)
+    expect([...files.keys()].sort()).toEqual([`${ROOT}/FraiTube/${OWN}/${FILE_2}`, `${ROOT}/FraiTube/${OTHER}/${FILE_3}`, `${ROOT}/FraiTube/${OTHER}/notes.txt`])
+  })
+
+  it('sends nothing while only looking', async () => {
+    const engine: SyncEngine = { run: async () => result }
+    mkdirSync(join(staging, OWN))
+    writeFileSync(join(staging, OWN, FILE_1), pack('mine'))
+    await syncWithWebdav(engine, { address, user: 'tester', password: 'pass word', staging, computerId: OWN }, { lookOnly: true })
+    expect(files.size).toBe(0)
   })
 
   it('reports a refused login and a missing folder', async () => {
@@ -219,6 +296,16 @@ describe('WebDAV addresses and lists', () => {
           <D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>
       </D:multistatus>`
     expect(parseWebdavList(xml, '/dav/My%20Files/')).toEqual([{ name: 'a+b.json.gz', isFolder: false }, { name: 'sub', isFolder: true }])
+  })
+
+  it('refuses a list that was cut off, which would hide files', () => {
+    const entry = '<D:response><D:href>/dav/a/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop></D:propstat></D:response>'
+    const start = '<?xml version="1.0"?><D:multistatus xmlns:D="DAV:">'
+    for (const xml of ['', start, start + entry, `${start}${entry}<D:response><D:href>/dav`]) {
+      expect(() => parseWebdavList(xml, '/dav/')).toThrow('could not be read')
+    }
+    expect(parseWebdavList(`${start}${entry}</D:multistatus>`, '/dav/')).toEqual([{ name: 'a', isFolder: true }])
+    expect(parseWebdavList('<multistatus xmlns="DAV:"/>', '/dav/')).toEqual([])
   })
 
   it('refuses a list that defines text of its own', () => {

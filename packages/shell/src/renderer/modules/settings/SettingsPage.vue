@@ -129,7 +129,7 @@ watch(sections, async (shown) => {
 onMounted(() => {
   current.value = sections.value[0]?.id ?? ''
   watchSections()
-  // A link may name the section to show, as the verbose logging banner does.
+  // A link may name the section to show, as the verbose logging banner does, and a part of it.
   const wanted = route.query.section
   if (typeof wanted === 'string' && sections.value.some((section) => section.id === wanted)) {
     openAt(wanted)
@@ -149,7 +149,9 @@ function openAt(id: string): void {
   endJump()
   current.value = id
   jumping = true
-  const place = (): void => section.scrollIntoView({ block: 'start' })
+  const part = String(route.query.part ?? '')
+  // The part loads after the page, so it is looked for each time.
+  const place = (): void => (document.getElementById(part) ?? section).scrollIntoView({ block: 'start' })
   const grown = new ResizeObserver(place)
   grown.observe(element)
   place()

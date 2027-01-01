@@ -1,4 +1,5 @@
 import type { SettingsSection } from '@fraitube/app-api/settings'
+import type { SyncDevice, SyncNotice } from '@fraitube/sync/types'
 
 export const SyncSettingKey = {
   mode: 'sync.mode',
@@ -8,7 +9,9 @@ export const SyncSettingKey = {
   webdavAddress: 'sync.webdavAddress',
   webdavUser: 'sync.webdavUser',
   interval: 'sync.interval',
-  place: 'sync.place'
+  place: 'sync.place',
+  encryption: 'sync.encryption',
+  encryptAsked: 'sync.encryptAsked'
 } as const
 
 /** Told as the last place while the sync folder was picked anew and its address is not known as a text. */
@@ -25,6 +28,27 @@ export function syncPlace(mode: SyncMode, read: (key: string) => string): string
     case 'webdav': return `webdav ${read(SyncSettingKey.webdavAddress)}`
     default: return ''
   }
+}
+
+/** True when the next sync goes to another place than the last one did. */
+export function syncPlaceChanged(mode: SyncMode, read: (key: string) => string): boolean {
+  const place = syncPlace(mode, read)
+  const last = read(SyncSettingKey.place)
+  return place !== '' && last !== '' && place !== last
+}
+
+/**
+ * How this device stands to the encryption of the sync data:
+ * - `ask`: sync was just set up, and nothing is sent until the user chose.
+ * - `off`: it syncs readable files.
+ * - `on`: it syncs files encrypted with its code.
+ * - `waiting`: the sync place is encrypted and this device does not have the right code, or encryption was
+ *   turned off elsewhere and the user has not confirmed it here. Nothing is sent, and nothing is lost.
+ */
+export type SyncEncryption = 'ask' | 'off' | 'on' | 'waiting'
+
+export function isSyncEncryption(value: unknown): value is SyncEncryption {
+  return value === 'ask' || value === 'off' || value === 'on' || value === 'waiting'
 }
 
 /** rclone exists only in the desktop app. */
@@ -82,7 +106,25 @@ export const syncSettings: SettingsSection = {
     { key: SyncSettingKey.webdavAddress, label: 'WebDAV address', type: 'text', maxLength: MAX_WEBDAV_TEXT_LENGTH, default: '', local: true, hidden: true },
     { key: SyncSettingKey.webdavUser, label: 'WebDAV user name', type: 'text', maxLength: MAX_WEBDAV_TEXT_LENGTH, default: '', local: true, hidden: true },
     // The place synced with last, kept by the app to notice a change of place.
-    { key: SyncSettingKey.place, label: 'Last sync place', type: 'text', maxLength: MAX_SYNC_PATH_LENGTH + 20, default: '', local: true, hidden: true }
+    { key: SyncSettingKey.place, label: 'Last sync place', type: 'text', maxLength: MAX_SYNC_PATH_LENGTH + 20, default: '', local: true, hidden: true },
+    // Kept by the app; empty until it first runs with it. The code itself is kept elsewhere.
+    {
+      key: SyncSettingKey.encryption,
+      label: 'Encryption of sync data',
+      type: 'choice',
+      options: [
+        { value: '', label: 'Not known yet' },
+        { value: 'ask', label: 'Not chosen yet' },
+        { value: 'off', label: 'Off' },
+        { value: 'on', label: 'On' },
+        { value: 'waiting', label: 'Waiting for the code' }
+      ],
+      default: '',
+      local: true,
+      hidden: true
+    },
+    // Set once the question whether to encrypt was answered.
+    { key: SyncSettingKey.encryptAsked, label: 'Encryption was offered', type: 'boolean', default: false, local: true, hidden: true }
   ]
 }
 
@@ -97,6 +139,17 @@ export interface SyncStatus {
   received: number
   computers: number
   unreadable: number
+  encryption: SyncEncryption
+  /** True once the user answered whether to encrypt. */
+  asked: boolean
+  /** While waiting: true when no encrypted files are left, so the user may go on without encryption. */
+  mayContinue: boolean
+  /** While waiting: what another device tells about the code this one had. */
+  notice?: SyncNotice
+  /** The devices whose files could not be read, which stopped turning encryption on or off. Empty when nothing did. */
+  stoppedBy: string[]
+  /** The other devices with files at the sync place. */
+  devices: SyncDevice[]
 }
 
 /** The remotes rclone reports, or why they could not be listed. */

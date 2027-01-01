@@ -1,25 +1,29 @@
 import { rm } from 'node:fs/promises'
+import { hostname } from 'node:os'
 import { BrowserWindow, dialog, ipcMain } from 'electron'
 import type { Storage } from '@fraitube/storage'
 import {
   createSyncEngine,
   findRclone,
+  isComputerId,
   isRcloneProgram,
   listRemotes,
   resetSyncState,
   syncWithFolder,
   syncWithRclone,
   syncWithWebdav,
-  type SyncResult
+  type SyncResult,
+  type SyncRunOptions
 } from '@fraitube/sync'
 import { IpcChannel } from '../shared/bridge'
 import type { LogWriter } from '../shared/log'
 import { syncOutcome } from '../shared/logTexts'
-import { isSyncMode, MAX_SYNC_PATH_LENGTH, MAX_WEBDAV_TEXT_LENGTH, syncPlace, SyncSettingKey, type RcloneRemotes, type SyncStatus } from '../shared/syncSettings'
+import { isSyncMode, MAX_SYNC_PATH_LENGTH, MAX_WEBDAV_TEXT_LENGTH, syncPlace, SyncSettingKey, type RcloneRemotes, type SyncMode } from '../shared/syncSettings'
 import type { WebdavPasswordStore } from './webdavPassword'
 import { fromAppWindow } from './appWindow'
 import type { SettingsStore } from './settingsStore'
 import { changeChannels, changedPlaylists } from './syncChanges'
+import { createSyncRunner, type SyncCodeStore } from './syncRunner'
 import { afterSearch, syncBeforeQuit } from './syncTiming'
 
 /** How often the timer checks whether a sync is due. */
@@ -34,6 +38,8 @@ export interface SyncServiceOptions {
   stagingFolder: string
   /** Where the WebDAV password is kept, encrypted and outside the database. */
   webdavPassword: WebdavPasswordStore
+  /** Where the sync code is kept, encrypted and outside the database. */
+  syncCode: SyncCodeStore
   /** Removes the playlist videos a merge left without their playlist. */
   tidyPlaylists: () => void
   /** The verbose log, which is told how each sync ended. */
@@ -56,28 +62,24 @@ export function registerSyncHandlers(options: SyncServiceOptions): SyncService {
   const { settings, storage } = options
   const now = options.now ?? Date.now
   const engine = createSyncEngine({ storage, tables: options.tables, now })
-  let running: Promise<SyncStatus> | undefined
-  let lastAttemptAt: number | undefined
-  const status: SyncStatus = { mode: 'off', running: false, sent: 0, received: 0, computers: 0, unreadable: 0 }
-
-  function currentStatus(): SyncStatus {
+  function currentMode(): SyncMode {
     const mode = settings.get(SyncSettingKey.mode)
-    return { ...status, mode: isSyncMode(mode) ? mode : 'off' }
+    return isSyncMode(mode) ? mode : 'off'
   }
 
   /** Tells every window what the merge changed. */
-  function announce(result: SyncResult): void {
-    for (const key of result.changedKeys['settings'] ?? []) {
+  function announce(changed: SyncResult['changedKeys']): void {
+    for (const key of changed['settings'] ?? []) {
       try {
         sendToWindows(IpcChannel.settingChanged, key, settings.get(key))
       } catch {
         // A setting of a module this computer does not have.
       }
     }
-    if (changedPlaylists(result.changedKeys)) {
+    if (changedPlaylists(changed)) {
       options.tidyPlaylists()
     }
-    for (const channel of changeChannels(result.changedKeys)) {
+    for (const channel of changeChannels(changed)) {
       sendToWindows(channel)
     }
   }
@@ -86,7 +88,7 @@ export function registerSyncHandlers(options: SyncServiceOptions): SyncService {
    * A changed sync place holds nothing of this computer yet, so what was sent and read is forgotten
    * and the next run sends everything there. The first sync ever only notes the place.
    */
-  async function noteSyncPlace(mode: SyncStatus['mode']): Promise<void> {
+  async function noteSyncPlace(mode: SyncMode): Promise<void> {
     const place = syncPlace(mode, (key) => String(settings.get(key)))
     const last = String(settings.get(SyncSettingKey.place))
     if (place === '' || place === last) {
@@ -99,11 +101,11 @@ export function registerSyncHandlers(options: SyncServiceOptions): SyncService {
     settings.set(SyncSettingKey.place, place)
   }
 
-  async function syncOnce(): Promise<SyncResult | undefined> {
-    const mode = currentStatus().mode
+  async function syncOnce(runOptions: SyncRunOptions): Promise<SyncResult | undefined> {
+    const mode = currentMode()
     await noteSyncPlace(mode)
     if (mode === 'folder') {
-      return syncWithFolder(engine, String(settings.get(SyncSettingKey.folder)))
+      return syncWithFolder(engine, String(settings.get(SyncSettingKey.folder)), runOptions)
     }
     if (mode === 'rclone') {
       return syncWithRclone(engine, {
@@ -111,7 +113,7 @@ export function registerSyncHandlers(options: SyncServiceOptions): SyncService {
         remoteName: String(settings.get(SyncSettingKey.rcloneRemote)),
         staging: options.stagingFolder,
         computerId: storage.computerId
-      })
+      }, runOptions)
     }
     if (mode === 'webdav') {
       const address = String(settings.get(SyncSettingKey.webdavAddress))
@@ -124,68 +126,61 @@ export function registerSyncHandlers(options: SyncServiceOptions): SyncService {
       if (password === undefined && user !== '') {
         throw new Error('Enter the WebDAV password for this address')
       }
-      return syncWithWebdav(engine, { address, user, password: password ?? '', staging: options.stagingFolder, computerId: storage.computerId })
+      return syncWithWebdav(engine, { address, user, password: password ?? '', staging: options.stagingFolder, computerId: storage.computerId }, runOptions)
     }
     return undefined
   }
 
-  /** Runs one sync, or joins the one already running. */
-  function run(): Promise<SyncStatus> {
-    running ??= (async () => {
-      lastAttemptAt = now()
-      status.running = true
-      // The message of the last sync goes as soon as a new one starts, so an error already fixed is not shown again.
-      status.lastError = undefined
-      sendToWindows(IpcChannel.syncStatusChanged, currentStatus())
-      try {
-        const result = await syncOnce()
-        if (result) {
-          Object.assign(status, {
-            sent: result.sent,
-            received: result.received,
-            computers: result.computers,
-            unreadable: result.unreadable,
-            lastError: result.unreadable > 0 ? `${result.unreadable} files of other computers could not be read yet` : undefined
-          })
-          announce(result)
-        } else {
-          status.lastError = undefined
-        }
-      } catch (error) {
-        status.lastError = error instanceof Error ? error.message : String(error)
-      } finally {
-        status.running = false
-        status.lastSyncAt = now()
-        running = undefined
+  const runner = createSyncRunner({
+    settings,
+    codeStore: options.syncCode,
+    deviceName: hostname(),
+    isOn: () => currentMode() !== 'off',
+    sync: syncOnce,
+    announceStatus(status) {
+      if (!status.running) {
+        options.log?.write(status.lastError ? 'warn' : 'info', 'sync', syncOutcome(status))
       }
-      const finished = currentStatus()
-      options.log?.write(finished.lastError ? 'warn' : 'info', 'sync', syncOutcome(finished))
-      sendToWindows(IpcChannel.syncStatusChanged, finished)
-      return finished
-    })()
-    return running
+      sendToWindows(IpcChannel.syncStatusChanged, status)
+    },
+    announceChanges: announce,
+    now
+  })
+
+  /** Answers a request about the sync code or the devices, which only the app's own windows may make. */
+  function handle(channel: string, answer: (first: unknown, second: unknown) => unknown): void {
+    ipcMain.handle(channel, (event, first: unknown, second: unknown) => {
+      if (!fromAppWindow(event)) {
+        throw new Error('Request refused')
+      }
+      return answer(first, second)
+    })
   }
 
-  function isDue(): boolean {
-    if (currentStatus().mode === 'off') {
-      return false
+  handle(IpcChannel.encryptSync, (evenUnread) => runner.turnOn(evenUnread === true))
+  handle(IpcChannel.syncUnencrypted, (evenUnread) => runner.turnOff(evenUnread === true))
+  handle(IpcChannel.enterSyncCode, (text) => runner.enterCode(text))
+  handle(IpcChannel.newSyncCode, (evenUnread) => runner.newCode(evenUnread === true))
+  handle(IpcChannel.getSyncCode, () => runner.code())
+  handle(IpcChannel.removeSyncDevice, (id, evenUnread) => {
+    if (!isComputerId(id)) {
+      throw new Error('Request refused')
     }
-    const minutes = Number(settings.get(SyncSettingKey.interval))
-    return lastAttemptAt === undefined || now() - lastAttemptAt >= minutes * 60_000
-  }
+    return runner.removeDevice(id, evenUnread === true)
+  })
 
   ipcMain.handle(IpcChannel.syncStatus, (event) => {
     if (!fromAppWindow(event)) {
       throw new Error('Request refused')
     }
-    return currentStatus()
+    return runner.status()
   })
 
   ipcMain.handle(IpcChannel.syncNow, (event) => {
     if (!fromAppWindow(event)) {
       throw new Error('Request refused')
     }
-    return run()
+    return runner.run()
   })
 
   ipcMain.handle(IpcChannel.chooseSyncFolder, async (event): Promise<string | undefined> => {
@@ -266,19 +261,19 @@ export function registerSyncHandlers(options: SyncServiceOptions): SyncService {
 
   // A sync on start, once the search for rclone is done, then whenever the chosen interval has passed.
   void afterSearch(searched, () => {
-    if (isDue()) {
-      void run()
+    if (runner.isDue()) {
+      void runner.run()
     }
   })
   setInterval(() => {
-    if (isDue()) {
-      void run()
+    if (runner.isDue()) {
+      void runner.run()
     }
   }, CHECK_MS)
 
   return {
     syncBeforeQuit() {
-      return syncBeforeQuit(currentStatus().mode !== 'off', run)
+      return syncBeforeQuit(currentMode() !== 'off', runner.run)
     }
   }
 }

@@ -14,6 +14,7 @@ import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.WindowInsets
 import android.webkit.RenderProcessGoneDetail
 import android.window.OnBackInvokedDispatcher
@@ -50,6 +51,7 @@ class MainActivity : Activity() {
     private lateinit var files: OneTimeFiles
     private lateinit var fileChooser: FileChooser
     private lateinit var playerWindow: PlayerWindow
+    private val cameraAccess = CameraAccess(this, "https://$APP_HOST")
     private lateinit var syncPort: SyncPort
     private lateinit var updates: AppUpdates
     private lateinit var appLog: AppLog
@@ -156,7 +158,7 @@ class MainActivity : Activity() {
         val container = FrameLayout(this)
         container.setBackgroundColor(Color.BLACK)
         container.addView(webView, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
-        playerWindow = PlayerWindow(this, container, webView)
+        playerWindow = PlayerWindow(this, container, webView, cameraAccess)
         webView.webChromeClient = playerWindow.chromeClient
         container.setOnApplyWindowInsetsListener { view, insets ->
             if (playerWindow.coversScreen) {
@@ -299,6 +301,12 @@ class MainActivity : Activity() {
         }
     }
 
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<String>, grantResults: IntArray) {
+        if (!cameraAccess.onResult(requestCode)) {
+            super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        }
+    }
+
     /** Hands the page the answer to a call it made. Call on the main thread. */
     private fun deliver(callId: String, ok: Boolean, value: String) {
         webView.evaluateJavascript(
@@ -438,6 +446,10 @@ class MainActivity : Activity() {
             runOnUiThread { syncPort.chooseFolder(callId) }
         }
 
+        /** Syncs through the folder just picked from now on. The page calls it once it has noted that the sync place changed. */
+        @JavascriptInterface
+        fun useSyncFolder() = syncPort.useFolder()
+
         /** Saves the WebDAV password for an address; an empty password removes it. Answers with an empty text, or the error. */
         @JavascriptInterface
         fun setSyncPassword(address: String, password: String): String = syncPort.setPassword(address, password)
@@ -446,7 +458,20 @@ class MainActivity : Activity() {
         @JavascriptInterface
         fun hasSyncPassword(address: String): Boolean = syncPort.hasPassword(address)
 
-        /** Copies sync files in or out of the place the phone syncs through. */
+        /** Saves the sync code; an empty text removes it. Answers with an empty text, or the error. */
+        @JavascriptInterface
+        fun setSyncCode(code: String): String = syncPort.setCode(code)
+
+        /** The saved sync code, or an empty text. */
+        @JavascriptInterface
+        fun getSyncCode(): String = syncPort.getCode()
+
+        /** The name the phone goes by, which the user's other devices show. */
+        @JavascriptInterface
+        fun deviceName(): String =
+            Settings.Global.getString(contentResolver, Settings.Global.DEVICE_NAME)?.trim().orEmpty().ifEmpty { Build.MODEL }
+
+        /** Copies sync files in or out of the place the phone syncs through, or deletes files of other computers there. */
         @JavascriptInterface
         fun syncTransfer(callId: String, direction: String, details: String) = syncPort.transfer(callId, direction, details)
 

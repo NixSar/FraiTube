@@ -1,9 +1,10 @@
 import type { Storage } from '@fraitube/storage'
-import { createSyncEngine, resetSyncState } from '../../sync/src/engine'
+import { createSyncEngine, resetSyncState, type SyncRunOptions } from '../../sync/src/engine'
 import { SYNC_ROOT_FOLDER } from '../../sync/src/format'
 import type { SyncResult } from '../../sync/src/types'
 import type { SettingsStore } from '../../shell/src/main/settingsStore'
-import { isSyncMode, syncPlace, SyncSettingKey, type SyncStatus } from '../../shell/src/shared/syncSettings'
+import { createSyncRunner, type SyncRunner } from '../../shell/src/main/syncRunner'
+import { syncPlace, SyncSettingKey, type SyncStatus } from '../../shell/src/shared/syncSettings'
 import { awaitNative } from './hiddenCalls'
 import type { AppNative } from './native'
 
@@ -16,6 +17,8 @@ export interface SyncServiceOptions {
   settings: SettingsStore
   /** The record tables that sync. */
   tables: readonly string[]
+  /** What the user's other devices call this phone. */
+  deviceName: string
   /** True while one of Android's pickers, opened by the app, covers the page. */
   pickerOpen(): boolean
   /** Tells the pages that the sync status changed. */
@@ -25,10 +28,7 @@ export interface SyncServiceOptions {
   now?: () => number
 }
 
-export interface SyncService {
-  status(): SyncStatus
-  /** Runs one sync, or joins the one already running. */
-  run(): Promise<SyncStatus>
+export interface SyncService extends SyncRunner {
   /** Starts the timing: a sync on start, at the chosen interval, and whenever the app is left. */
   start(): void
 }
@@ -42,21 +42,18 @@ export function createSyncService(options: SyncServiceOptions): SyncService {
   const { native, settings, storage } = options
   const now = options.now ?? Date.now
   const engine = createSyncEngine({ storage, tables: options.tables, now })
-  let running: Promise<SyncStatus> | undefined
-  let lastAttemptAt: number | undefined
-  const status: SyncStatus = { mode: 'off', running: false, sent: 0, received: 0, computers: 0, unreadable: 0 }
 
-  function currentStatus(): SyncStatus {
+  function isOn(): boolean {
     const mode = settings.get(SyncSettingKey.mode)
-    return { ...status, mode: isSyncMode(mode) ? mode : 'off' }
+    return mode === 'folder' || mode === 'webdav'
   }
 
-  function transfer(direction: 'pull' | 'push', details: string): Promise<string> {
-    return awaitNative((callId) => native.syncTransfer(callId, direction, details))
+  function transfer(direction: 'pull' | 'push' | 'delete', details: object): Promise<string> {
+    return awaitNative((callId) => native.syncTransfer(callId, direction, JSON.stringify(details)))
   }
 
-  async function syncOnce(): Promise<SyncResult | undefined> {
-    const mode = currentStatus().mode
+  async function syncOnce(runOptions: SyncRunOptions): Promise<SyncResult | undefined> {
+    const mode = settings.get(SyncSettingKey.mode)
     if (mode !== 'folder' && mode !== 'webdav') {
       return undefined
     }
@@ -67,7 +64,7 @@ export function createSyncService(options: SyncServiceOptions): SyncService {
     if (mode === 'webdav' && address === '') {
       throw new Error('Enter the WebDAV address')
     }
-    const details = JSON.stringify({ mode, computerId: storage.computerId, address, user: String(settings.get(SyncSettingKey.webdavUser)) })
+    const details = { mode, computerId: storage.computerId, address, user: String(settings.get(SyncSettingKey.webdavUser)) }
 
     // A changed sync place holds nothing of this phone yet, so what was sent and read is forgotten,
     // the private sync folder is emptied, and this run sends everything there. The first sync ever
@@ -85,81 +82,56 @@ export function createSyncService(options: SyncServiceOptions): SyncService {
       settings.set(SyncSettingKey.place, place)
     }
 
-    await transfer('pull', details)
-    try {
-      return await engine.run(SYNC_ROOT_FOLDER)
-    } finally {
-      // The engine writes this phone's file and marks its changes as sent before it reads the other
-      // computers' files, so the copy out happens also when that reading fails.
+    const listed = JSON.parse(await transfer('pull', details)) as Record<string, string[]>
+    const result = await engine.run(SYNC_ROOT_FOLDER, { ...runOptions, listed: new Map(Object.entries(listed)) })
+    if (result.stopped || runOptions.lookOnly) {
+      return result
+    }
+    if (!result.deleteOnly) {
       await transfer('push', details)
     }
-  }
-
-  function run(): Promise<SyncStatus> {
-    running ??= (async () => {
-      lastAttemptAt = now()
-      status.running = true
-      // The message of the last sync goes as soon as a new one starts, so an error already fixed is not shown again.
-      status.lastError = undefined
-      options.announceStatus(currentStatus())
-      try {
-        const result = await syncOnce()
-        if (result) {
-          Object.assign(status, {
-            sent: result.sent,
-            received: result.received,
-            computers: result.computers,
-            unreadable: result.unreadable,
-            lastError: result.unreadable > 0 ? `${result.unreadable} files of other computers could not be read yet` : undefined
-          })
-          options.announceChanges(result.changedKeys)
-        } else {
-          status.lastError = undefined
-        }
-      } catch (error) {
-        status.lastError = error instanceof Error ? error.message : String(error)
-      } finally {
-        status.running = false
-        status.lastSyncAt = now()
-        running = undefined
-      }
-      const finished = currentStatus()
-      options.announceStatus(finished)
-      return finished
-    })()
-    return running
-  }
-
-  function isOn(): boolean {
-    const mode = currentStatus().mode
-    return mode === 'folder' || mode === 'webdav'
-  }
-
-  function isDue(): boolean {
-    if (!isOn()) {
-      return false
+    if (Object.keys(result.toDelete).length > 0) {
+      // Only now, when what this phone took over has arrived.
+      await transfer('delete', { ...details, files: result.toDelete })
     }
-    const minutes = Number(settings.get(SyncSettingKey.interval))
-    return lastAttemptAt === undefined || now() - lastAttemptAt >= minutes * 60_000
+    return result
   }
+
+  const runner = createSyncRunner({
+    settings,
+    codeStore: {
+      get: async () => native.getSyncCode() || undefined,
+      async set(code) {
+        const failure = native.setSyncCode(code)
+        if (failure) {
+          throw new Error(failure)
+        }
+      }
+    },
+    deviceName: options.deviceName,
+    isOn,
+    sync: syncOnce,
+    announceStatus: options.announceStatus,
+    announceChanges: options.announceChanges,
+    now
+  })
 
   return {
-    status: currentStatus,
-    run,
+    ...runner,
     start() {
-      if (isDue()) {
-        void run()
+      if (runner.isDue()) {
+        void runner.run()
       }
       setInterval(() => {
-        if (isDue()) {
-          void run()
+        if (runner.isDue()) {
+          void runner.run()
         }
       }, CHECK_MS)
       // Leaving the app sends the changes made in it; Android may stop the app any time after.
       document.addEventListener('visibilitychange', () => {
         // A picker the app opened itself also hides the page; that is no leaving.
         if (document.visibilityState === 'hidden' && isOn() && !options.pickerOpen()) {
-          void run()
+          void runner.run()
         }
       })
     }

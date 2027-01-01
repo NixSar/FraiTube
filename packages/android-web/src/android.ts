@@ -125,7 +125,8 @@ export function installAndroid(): void {
   // Media events do not travel up the page, so they are caught on their way down.
   for (const event of ['play', 'playing', 'pause', 'ended', 'emptied', 'loadedmetadata', 'resize']) {
     document.addEventListener(event, ({ target }) => {
-      if (target instanceof HTMLVideoElement) {
+      // The camera's picture while a sync code is scanned is a video too, but nothing to play, pause or float.
+      if (target instanceof HTMLVideoElement && !target.srcObject) {
         video = target
         report()
       }

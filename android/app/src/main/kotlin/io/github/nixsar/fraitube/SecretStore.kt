@@ -39,9 +39,9 @@ internal class AddressSecret(private val store: SecretStore) {
 }
 
 /**
- * Keeps one secret text, the WebDAV password, in the app's private files, encrypted with a key that
- * Android's key store holds and never hands out. The secret is not part of backups or sync, and the
- * page can set it but never read it.
+ * Keeps one secret text, such as the WebDAV password or the sync code, in the app's private files,
+ * encrypted with a key that Android's key store holds and never hands out. The secret is not part of
+ * backups or sync. The page can read the sync code, which it shows, but never the password.
  */
 internal class SecretStore(context: Context, name: String) {
     private val file = File(context.filesDir, "$name.secret")
@@ -70,7 +70,13 @@ internal class SecretStore(context: Context, name: String) {
         try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key())
-            file.writeBytes(cipher.iv + cipher.doFinal(secret.toByteArray(Charsets.UTF_8)))
+            // Written under another name first, so an app ended meanwhile keeps the secret saved before.
+            val part = File(file.path + ".part")
+            part.writeBytes(cipher.iv + cipher.doFinal(secret.toByteArray(Charsets.UTF_8)))
+            if (!part.renameTo(file)) {
+                part.delete()
+                throw IOException("The password could not be saved")
+            }
         } catch (error: GeneralSecurityException) {
             throw IOException("The password could not be saved")
         }

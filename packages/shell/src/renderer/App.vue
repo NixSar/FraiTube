@@ -8,6 +8,7 @@ import { newWindowPath, newWindowTitle } from './newWindow'
 import { canSearch, historySteps, keyStep, mouseStep, type Step } from './backForward'
 import { rememberScroll } from './scrollRestore'
 import AppIcon from './components/AppIcon.vue'
+import EncryptionBanner from './components/EncryptionBanner.vue'
 import LoggingBanner from './components/LoggingBanner.vue'
 import UpdateBanner from './components/UpdateBanner.vue'
 import { isIconName } from './components/icons'
@@ -337,6 +338,7 @@ function onLinkAuxClick(event: MouseEvent, to: RouteLocationRaw): void {
     <div class="banner">
       <UpdateBanner />
       <LoggingBanner />
+      <EncryptionBanner />
     </div>
     <header class="top-bar">
       <div class="top-start">

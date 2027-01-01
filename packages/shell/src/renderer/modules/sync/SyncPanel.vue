@@ -4,6 +4,7 @@ import { timeAgo } from '@fraitube/subscriptions'
 import { isSyncMode, SyncSettingKey, type SyncStatus } from '../../../shared/syncSettings'
 import { setSetting, settings } from '../../settings'
 import BusySpinner from '../../components/BusySpinner.vue'
+import SyncEncryption from './SyncEncryption.vue'
 
 const status = ref<SyncStatus>()
 const error = ref('')
@@ -297,6 +298,11 @@ window.fraitube.getSyncStatus().then((result) => {
     >
       {{ error }}
     </p>
+    <SyncEncryption
+      v-if="status && mode !== 'off'"
+      :status="status"
+      :now="now"
+    />
   </div>
 </template>
 

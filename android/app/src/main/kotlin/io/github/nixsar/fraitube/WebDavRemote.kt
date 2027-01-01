@@ -177,7 +177,8 @@ internal class WebDavRemote(address: String, user: String, password: String) : S
 
         /**
          * The entries of a folder in a server's answer to a list request. The folder itself, which
-         * servers list first, is left out.
+         * servers list first, is left out. An answer that was cut off is refused, because the names missing
+         * from it may be those of encrypted files.
          */
         fun parseList(xml: InputStream, folderPath: String): List<SyncRemote.Entry> {
             // This parser does not read document declarations, so an answer cannot define text that expands without end.
@@ -188,6 +189,7 @@ internal class WebDavRemote(address: String, user: String, password: String) : S
             var href: String? = null
             var isFolder = false
             var inType = false
+            var whole = false
             while (parser.next() != XmlPullParser.END_DOCUMENT) {
                 val dav = parser.namespace == DAV
                 when (parser.eventType) {
@@ -202,6 +204,7 @@ internal class WebDavRemote(address: String, user: String, password: String) : S
                     }
                     XmlPullParser.END_TAG -> when {
                         dav && parser.name == "resourcetype" -> inType = false
+                        dav && parser.name == "multistatus" -> whole = true
                         dav && parser.name == "response" -> {
                             val path = href?.let { decodedPath(pathOf(it)) }
                             if (path != null && path != own) {
@@ -210,6 +213,9 @@ internal class WebDavRemote(address: String, user: String, password: String) : S
                         }
                     }
                 }
+            }
+            if (!whole) {
+                throw XmlPullParserException("The list was cut off")
             }
             return entries
         }

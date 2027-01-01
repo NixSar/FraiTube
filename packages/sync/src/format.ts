@@ -8,21 +8,76 @@ export const SYNC_ROOT_FOLDER = 'FraiTube'
 /** Largest sync file read, compressed and uncompressed. */
 export const MAX_SYNC_FILE_BYTES = 64 * 1024 * 1024
 
-const FILE_NAME = /^(\d{15})-(\d{4})\.json\.gz$/
+/** What an encrypted sync file starts with. */
+export const ENCRYPTED_MAGIC = 'FTSYNC2\n'
+/** The unlocked start of an encrypted sync file, which `encryption.ts` describes. */
+export const ENCRYPTED_HEADER_BYTES = 32
+/** Where in it the length of the locked part is. */
+export const ENCRYPTED_LENGTH_AT = 16
+
+const READABLE_NAME = /^\d{15}-\d{4}\.json\.gz$/
+/** Another ending than readable files have, so versions without encryption pass these files by. */
+const ENCRYPTED_NAME = /^\d{15}-\d{4}\.ftsync$/
+/** A notice, which holds no records and is locked like an encrypted file. */
+const NOTICE_NAME = /^\d{15}-\d{4}\.ftnote$/
 const COMPUTER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const MAX_KEY_LENGTH = 1000
+/** Longest device name kept. */
+export const MAX_DEVICE_NAME_LENGTH = 100
 
 export function isComputerId(value: unknown): value is string {
   return typeof value === 'string' && COMPUTER_ID.test(value)
 }
 
-/** A file name that sorts in the order the files were written. */
-export function syncFileName(createdAt: number, sequence: number): string {
-  return `${String(Math.max(0, Math.floor(createdAt))).padStart(15, '0')}-${String(sequence % 10000).padStart(4, '0')}.json.gz`
+/** Names sort in the order the files were written. */
+function timedName(createdAt: number, sequence: number, ending: string): string {
+  return `${String(Math.max(0, Math.floor(createdAt))).padStart(15, '0')}-${String(sequence % 10000).padStart(4, '0')}${ending}`
+}
+
+export function syncFileName(createdAt: number, sequence: number, encrypted = false): string {
+  return timedName(createdAt, sequence, encrypted ? '.ftsync' : '.json.gz')
+}
+
+/** The name of a notice, which sorts before a sync file of the same time, so it is sent first. */
+export function noticeName(createdAt: number, sequence: number): string {
+  return timedName(createdAt, sequence, '.ftnote')
 }
 
 export function isSyncFileName(name: string): boolean {
-  return FILE_NAME.test(name)
+  return READABLE_NAME.test(name) || ENCRYPTED_NAME.test(name)
+}
+
+export function isEncryptedName(name: string): boolean {
+  return ENCRYPTED_NAME.test(name)
+}
+
+export function isNoticeName(name: string): boolean {
+  return NOTICE_NAME.test(name)
+}
+
+/** True for every file that is copied to and from the sync place. */
+export function isCarriedName(name: string): boolean {
+  return isSyncFileName(name) || isNoticeName(name)
+}
+
+/** When a sync file was written, as its name tells. */
+export function syncFileTime(name: string): number {
+  return Number(name.slice(0, 15))
+}
+
+/** True when a copied file is whole, which can be told of an encrypted one without its code. */
+export function isWholeSyncFile(name: string, content: Uint8Array): boolean {
+  if (isEncryptedName(name) || isNoticeName(name)) {
+    return content.length > ENCRYPTED_HEADER_BYTES &&
+      new TextDecoder().decode(content.subarray(0, ENCRYPTED_MAGIC.length)) === ENCRYPTED_MAGIC &&
+      new DataView(content.buffer, content.byteOffset, content.byteLength).getUint32(ENCRYPTED_LENGTH_AT) === content.length - ENCRYPTED_HEADER_BYTES
+  }
+  try {
+    gunzipSync(content, { maxOutputLength: MAX_SYNC_FILE_BYTES })
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function encodeSyncFile(file: SyncFile): Buffer {
@@ -60,7 +115,7 @@ function isChange(value: unknown, latest: number): value is SyncChange {
 }
 
 /** Reads a sync file. Throws for a file that is not a valid sync file. */
-export function decodeSyncFile(content: Buffer, now: number = Date.now()): SyncFile {
+export function decodeSyncFile(content: Uint8Array, now: number = Date.now()): SyncFile {
   const latest = now + MAX_AHEAD_MS
   if (content.length > MAX_SYNC_FILE_BYTES) {
     throw new Error('The sync file is too large')
@@ -71,6 +126,8 @@ export function decodeSyncFile(content: Buffer, now: number = Date.now()): SyncF
     data.version !== 1 ||
     !isComputerId(data.computerId) ||
     typeof data.createdAt !== 'number' ||
+    (data.deviceName !== undefined && (typeof data.deviceName !== 'string' || data.deviceName.length > MAX_DEVICE_NAME_LENGTH)) ||
+    (data.notice !== undefined && data.notice !== 'off' && data.notice !== 'newCode') ||
     !Array.isArray(data.changes) ||
     !data.changes.every((change) => isChange(change, latest))
   ) {

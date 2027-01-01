@@ -24,6 +24,13 @@ Once that place is set, FraiTube syncs when it starts, every 5 to 60 minutes whi
 
 **No account, no sign-up and no FraiTube server.** Your data goes only to the place you chose.
 
+**Encrypted when you want it.** FraiTube asks when you set up sync, and "Turn on" under Encryption in the Sync settings does it later. Enter the code it shows on your other devices, or scan it with FraiTube on your phone. Until you do, those devices send nothing and keep their changes. Only your devices can then read the sync files. "Turn off" in the same place goes back, and each other device asks before it continues without encryption.
+
+- The storage provider can still see how many devices you sync, when they sync and roughly how much.
+- FraiTube deletes its old readable files, but a copy in the provider's trash or version history stays there until you delete it.
+- Keep the code. If every device loses it, the encrypted files cannot be opened; the data on your devices stays, and "Make a new code" starts again.
+- If you lose a device, press "Make a new code", and change the password of your sync place too, because the lost device has it.
+
 ## Why FraiTube
 
 FraiTube builds on what FreeTube and NewPipe made possible. Many thanks to both teams for their wonderful work, which showed that YouTube can be watched freely and privately.
@@ -36,7 +43,7 @@ The developer uses it as their primary way to watch YouTube, so you can rest ass
 
 ## Features
 
-- **Sync across all your devices** through a shared folder, WebDAV or rclone.
+- **Sync across all your devices** through a shared folder, WebDAV or rclone, encrypted if you turn it on.
 - **Search and watch**, with chapters, frame previews on the timeline and **SponsorBlock** segment skipping.
 - **Subtitles** in the font, size, color and position you choose, and **volume up to 200%**.
 - **Audio languages**: pick another one, dubbed or auto-dubbed, in videos that have more than one.
@@ -63,7 +70,7 @@ The developer uses it as their primary way to watch YouTube, so you can rest ass
 
 ## Privacy
 
-FraiTube connects to YouTube's and Google's servers to find and play videos, to the SponsorBlock server when you turn SponsorBlock on, and to GitHub to check for a newer version when it starts and on its About page; "Check for updates when FraiTube starts" in Settings turns off the check on start. While you type in the search box, the typed text goes to YouTube's suggestion service; "Suggest searches while typing" in Settings turns this off, and then nothing you type leaves FraiTube until you search. It has no account, no tracking and no usage reports. On a computer every video comes to YouTube as a new visitor, unless YouTube refuses its desktop site and FraiTube goes on in another way. In the other ways, and in the Android app, YouTube sees the videos you watch and your searches as coming from one visitor, as in a browser without an account, so it can link them to each other. The visitor number is never saved, and FraiTube gets a new one each time it starts and whenever YouTube refuses the old one; under Debugging in Settings you can choose for each way whether every video gets a new one. Your subscriptions, history and settings stay on your computers and in the sync folder, WebDAV address or rclone remote you choose. The Android app asks GitHub only when you press "Check for updates" on its About page, or when it starts if you turn on "Check for updates when FraiTube starts" in its Settings, which is off on the phone by default; it downloads a new version from GitHub only after you agree.
+FraiTube connects to YouTube's and Google's servers to find and play videos, to the SponsorBlock server when you turn SponsorBlock on, and to GitHub to check for a newer version when it starts and on its About page; "Check for updates when FraiTube starts" in Settings turns off the check on start. While you type in the search box, the typed text goes to YouTube's suggestion service; "Suggest searches while typing" in Settings turns this off, and then nothing you type leaves FraiTube until you search. It has no account, no tracking and no usage reports. On a computer every video comes to YouTube as a new visitor, unless YouTube refuses its desktop site and FraiTube goes on in another way. In the other ways, and in the Android app, YouTube sees the videos you watch and your searches as coming from one visitor, as in a browser without an account, so it can link them to each other. The visitor number is never saved, and FraiTube gets a new one each time it starts and whenever YouTube refuses the old one; under Debugging in Settings you can choose for each way whether every video gets a new one. Your subscriptions, history and settings stay on your devices and in the sync folder, WebDAV address or rclone remote you choose. With encryption turned on on all your devices, whoever runs that place cannot read them, and sees only how many devices sync, when, and roughly how much. The Android app uses the camera only while you scan a sync code, and the picture never leaves the phone. The Android app asks GitHub only when you press "Check for updates" on its About page, or when it starts if you turn on "Check for updates when FraiTube starts" in its Settings, which is off on the phone by default; it downloads a new version from GitHub only after you agree.
 
 "Verbose logging", under Debugging at the end of Settings, is off unless you turn it on, and warns you first. While it is on, a banner on every page says so, and FraiTube writes what it does into a log file on your device: the videos you open, your searches, the channels you visit and every request to YouTube with its answer and timing. Passwords and playback tokens are left out. The app never sends the log anywhere; the file is in the `logs` folder of FraiTube's data folder on a computer, and in the app's own storage on a phone, where "Save a copy of the log" gets it out. It holds at most 20 MB, and "Delete log" removes it.
 
@@ -97,7 +104,7 @@ Get the latest version from the [Releases page](https://github.com/NixSar/FraiTu
 
 FraiTube for Android runs on phones and tablets with Android 11 or newer. It has the same screens as the desktop app, sized for touch, and the same subscriptions, history, favorites, playlists, imports and backups. A backup made on one opens on the other.
 
-It syncs through a folder you pick on the phone or through a WebDAV address; rclone is on Windows and Linux. The WebDAV password is kept encrypted on the phone.
+It syncs through a folder you pick on the phone or through a WebDAV address; rclone is on Windows and Linux. The WebDAV password and the sync code are kept encrypted on the phone.
 
 ## Running from the source code
 

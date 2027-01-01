@@ -1,8 +1,7 @@
 import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { gunzipSync } from 'node:zlib'
-import type { SyncEngine } from './engine'
-import { isComputerId, isSyncFileName, MAX_SYNC_FILE_BYTES, SYNC_ROOT_FOLDER } from './format'
+import type { SyncEngine, SyncRunOptions } from './engine'
+import { isCarriedName, isComputerId, isWholeSyncFile, MAX_SYNC_FILE_BYTES, SYNC_ROOT_FOLDER } from './format'
 import type { SyncResult } from './types'
 
 /** Longest WebDAV request, in milliseconds. */
@@ -48,10 +47,12 @@ function unescapeXml(text: string): string {
 
 /**
  * The entries of a folder in a server's answer to a list request. The folder itself, which servers
- * list first, is left out. An answer that defines text of its own is refused.
+ * list first, is left out. An answer that defines text of its own is refused, and so is one that was cut
+ * off, because the names missing from it may be those of encrypted files.
  */
 export function parseWebdavList(xml: string, folderPath: string): WebdavEntry[] {
-  if (/<!DOCTYPE|<!ENTITY/i.test(xml)) {
+  const whole = /<\/(?:[\w.-]+:)?multistatus\s*>|<(?:[\w.-]+:)?multistatus(?:\s[^>]*)?\/>/i.test(xml)
+  if (!whole || /<!DOCTYPE|<!ENTITY/i.test(xml)) {
     throw new Error("The WebDAV server's list could not be read")
   }
   const own = decodedPath(folderPath)
@@ -217,29 +218,24 @@ export class WebdavRemote {
   }
 }
 
-/** True when the data is a whole gzip file within the engine's size limit, as every sync file is. */
-function unpacks(data: Uint8Array): boolean {
-  try {
-    gunzipSync(data, { maxOutputLength: MAX_SYNC_FILE_BYTES })
-    return true
-  } catch {
-    return false
-  }
-}
-
 /** A name of a sync file being sent: it gets its real name once it has arrived whole. */
 function isSendingName(name: string): boolean {
-  return name.endsWith('.tmp') && isSyncFileName(name.slice(0, -'.tmp'.length))
+  return name.endsWith('.tmp') && isCarriedName(name.slice(0, -'.tmp'.length))
 }
 
-/** Brings the local copies of the other computers' folders in step with the server. */
-export async function pullFromWebdav(remote: WebdavRemote, staging: string, ownId: string): Promise<void> {
+/**
+ * Brings the local copies of the other computers' folders in step with the server. Returns the names of
+ * the files the server lists for each of them, also of those that could not be fetched.
+ */
+export async function pullFromWebdav(remote: WebdavRemote, staging: string, ownId: string): Promise<Map<string, string[]>> {
+  const listedNames = new Map<string, string[]>()
   await remote.makeFolder([SYNC_ROOT_FOLDER])
   const computers = (await remote.list([SYNC_ROOT_FOLDER])).filter((entry) => entry.isFolder && isComputerId(entry.name) && entry.name !== ownId)
   for (const computer of computers) {
     const folder = join(staging, computer.name)
     await mkdir(folder, { recursive: true })
-    const names = new Set((await remote.list([SYNC_ROOT_FOLDER, computer.name])).filter((entry) => !entry.isFolder && isSyncFileName(entry.name)).map((entry) => entry.name))
+    const names = new Set((await remote.list([SYNC_ROOT_FOLDER, computer.name])).filter((entry) => !entry.isFolder && isCarriedName(entry.name)).map((entry) => entry.name))
+    listedNames.set(computer.name, [...names])
     const have = new Set(await readdir(folder))
     for (const name of names) {
       if (have.has(name)) {
@@ -253,7 +249,7 @@ export async function pullFromWebdav(remote: WebdavRemote, staging: string, ownI
         continue
       }
       // A cut-off or damaged download is dropped, so the next run fetches it again.
-      if (!unpacks(data)) {
+      if (!isWholeSyncFile(name, data)) {
         continue
       }
       // Written under another name first, so the engine never reads half a file.
@@ -274,17 +270,18 @@ export async function pullFromWebdav(remote: WebdavRemote, staging: string, ownI
       await rm(join(staging, entry.name), { recursive: true, force: true })
     }
   }
+  return listedNames
 }
 
 /** Brings this computer's folder on the server in step with the local one. Only this computer ever changes it. */
 export async function pushToWebdav(remote: WebdavRemote, staging: string, ownId: string): Promise<void> {
   const folder = join(staging, ownId)
   await mkdir(folder, { recursive: true })
-  const names = (await readdir(folder)).filter(isSyncFileName).sort()
+  const names = (await readdir(folder)).filter(isCarriedName).sort()
   await remote.makeFolder([SYNC_ROOT_FOLDER])
   await remote.makeFolder([SYNC_ROOT_FOLDER, ownId])
   // Only names shaped like sync files, or like one being sent, are ever touched on the server.
-  const there = new Set((await remote.list([SYNC_ROOT_FOLDER, ownId])).filter((entry) => !entry.isFolder && (isSyncFileName(entry.name) || isSendingName(entry.name))).map((entry) => entry.name))
+  const there = new Set((await remote.list([SYNC_ROOT_FOLDER, ownId])).filter((entry) => !entry.isFolder && (isCarriedName(entry.name) || isSendingName(entry.name))).map((entry) => entry.name))
   for (const name of names) {
     if (!there.has(name)) {
       // Sent under another name first, so no other computer ever reads half a file.
@@ -313,18 +310,25 @@ export interface WebdavSyncOptions {
 }
 
 /** Syncs through the FraiTube folder at a WebDAV address, mirrored in a local staging folder. */
-export async function syncWithWebdav(engine: SyncEngine, options: WebdavSyncOptions): Promise<SyncResult> {
+export async function syncWithWebdav(engine: SyncEngine, options: WebdavSyncOptions, runOptions: SyncRunOptions = {}): Promise<SyncResult> {
   if (!isComputerId(options.computerId)) {
     throw new Error('Invalid computer ID')
   }
   const remote = new WebdavRemote(options.address, options.user, options.password, options.fetch)
   await mkdir(join(options.staging, options.computerId), { recursive: true })
-  await pullFromWebdav(remote, options.staging, options.computerId)
-  try {
-    return await engine.run(options.staging)
-  } finally {
-    // The engine writes this computer's file and marks its changes as sent before it reads the other
-    // computers' files, so the copy out happens also when that reading fails.
+  const listed = await pullFromWebdav(remote, options.staging, options.computerId)
+  const result = await engine.run(options.staging, { ...runOptions, listed })
+  if (result.stopped || runOptions.lookOnly) {
+    return result
+  }
+  if (!result.deleteOnly) {
     await pushToWebdav(remote, options.staging, options.computerId)
   }
+  // Only now, when what this computer took over has arrived.
+  for (const [id, names] of Object.entries(result.toDelete)) {
+    for (const name of names) {
+      await remote.delete([SYNC_ROOT_FOLDER, id, name])
+    }
+  }
+  return result
 }

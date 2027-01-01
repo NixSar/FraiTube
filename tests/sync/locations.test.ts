@@ -1,5 +1,7 @@
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { syncFileName } from '../../packages/sync/src/format'
 import {
   findRclone,
   isRcloneProgram,
@@ -7,11 +9,13 @@ import {
   listRemotes,
   parseRemotes,
   rcloneCommands,
+  rcloneDeletions,
   rcloneFileName,
   remoteRoot,
   syncWithFolder,
   syncWithRclone
 } from '../../packages/sync/src/locations'
+import type { SyncResult } from '../../packages/sync/src/types'
 import { cleanUp, computer, testFolder } from './helpers'
 
 afterEach(cleanUp)
@@ -24,7 +28,8 @@ describe('rclone commands', () => {
     expect(remoteRoot('mydrive:')).toBe('mydrive:FraiTube')
     expect(rcloneCommands('mydrive:FraiTube', 'staging', ID)).toEqual({
       prepare: ['mkdir', 'mydrive:FraiTube'],
-      download: ['sync', 'mydrive:FraiTube', 'staging', '--exclude', `/${ID}/**`],
+      download: ['sync', 'mydrive:FraiTube', 'staging', '--exclude', `/${ID}/**`, '--max-size', '64M'],
+      list: ['lsf', 'mydrive:FraiTube', '--recursive', '--files-only', '--exclude', `/${ID}/**`],
       upload: ['sync', join('staging', ID), `mydrive:FraiTube/${ID}`]
     })
   })
@@ -101,8 +106,74 @@ describe('syncWithRclone', () => {
         return ''
       }
     })
-    expect(calls).toEqual(['mkdir mydrive:FraiTube', 'sync mydrive:FraiTube', `sync ${join(folder, 'staging', a.storage.computerId)}`])
+    expect(calls).toEqual(['mkdir mydrive:FraiTube', 'sync mydrive:FraiTube', 'lsf mydrive:FraiTube', `sync ${join(folder, 'staging', a.storage.computerId)}`])
     expect(result.sent).toBe(1)
+  })
+
+  it('deletes files of other devices from the remote last, and sends nothing when stopped or only looking', async () => {
+    const folder = testFolder('rclone-remove')
+    const a = computer(folder)
+    const other = '00000000-0000-4000-8000-000000000001'
+    const calls: string[] = []
+    const options = {
+      program: RCLONE,
+      remoteName: 'mydrive:',
+      staging: join(folder, 'staging'),
+      computerId: a.storage.computerId,
+      run: async (_program: string, args: readonly string[]) => {
+        calls.push(args.join(' '))
+        return ''
+      }
+    }
+    await syncWithRclone(a.engine, options, { lookOnly: true })
+    expect(calls.map((call) => call.split(' ')[0])).toEqual(['mkdir', 'sync', 'lsf'])
+    const result: SyncResult = { sent: 0, received: 0, computers: 1, unreadable: 0, changedKeys: {}, devices: [], encrypted: true, toDelete: { [other]: [syncFileName(1, 0)] } }
+    calls.length = 0
+    await syncWithRclone({ run: async () => ({ ...result, stopped: 'code' }) }, options)
+    expect(calls.map((call) => call.split(' ')[0])).toEqual(['mkdir', 'sync', 'lsf'])
+    calls.length = 0
+    await syncWithRclone({ run: async () => result }, options)
+    expect(calls.map((call) => call.split(' ')[0])).toEqual(['mkdir', 'sync', 'lsf', 'sync', 'delete'])
+    expect(calls[4]).toBe(`delete mydrive:FraiTube --include /${other}/${syncFileName(1, 0)}`)
+  })
+
+  it('uploads nothing when only files of others are to be deleted', async () => {
+    const folder = testFolder('rclone-delete-only')
+    const a = computer(folder)
+    const other = '00000000-0000-4000-8000-000000000001'
+    const calls: string[] = []
+    const run = async (_program: string, args: readonly string[]): Promise<string> => {
+      calls.push(String(args[0]))
+      return ''
+    }
+    const result: SyncResult = { sent: 0, received: 0, computers: 1, unreadable: 0, changedKeys: {}, devices: [], encrypted: true, deleteOnly: true, toDelete: { [other]: [syncFileName(1, 0, true)] } }
+    await syncWithRclone({ run: async () => result }, { program: RCLONE, remoteName: 'mydrive:', staging: join(folder, 'staging'), computerId: a.storage.computerId, run })
+    expect(calls).toEqual(['mkdir', 'sync', 'lsf', 'delete'])
+  })
+
+  it('sends nothing next to an encrypted file that is too large to be fetched', async () => {
+    const folder = testFolder('rclone-large')
+    const a = computer(folder)
+    a.storage.records('items').put('secret', 1)
+    const listed = ['notes.txt', `00000000-0000-4000-8000-000000000001/${syncFileName(1, 0, true)}`, ''].join('\r\n')
+    const run = async (_program: string, args: readonly string[]): Promise<string> => args[0] === 'lsf' ? listed : ''
+    const options = { program: RCLONE, remoteName: 'mydrive:', staging: join(folder, 'staging'), computerId: a.storage.computerId, run }
+    expect(await syncWithRclone(a.engine, options)).toMatchObject({ stopped: 'code', sent: 0 })
+  })
+
+  it('names every file to delete in full, in commands of a fair length, and nothing else', () => {
+    const other = '00000000-0000-4000-8000-000000000001'
+    const names = Array.from({ length: 250 }, (_, index) => syncFileName(index, 0, true))
+    const commands = rcloneDeletions('mydrive:FraiTube', { [other]: names })
+    expect(commands).toHaveLength(3)
+    expect(commands.flat().filter((part) => part.startsWith('/'))).toEqual(names.map((name) => `/${other}/${name}`))
+    // Without an include a delete command would empty the whole place.
+    expect(rcloneDeletions('mydrive:FraiTube', {})).toEqual([])
+    expect(rcloneDeletions('mydrive:FraiTube', { [other]: [] })).toEqual([])
+    const wrong: Record<string, string[]>[] = [{ notes: names }, { [other]: ['*'] }, { [other]: ['notes.txt'] }]
+    for (const toDelete of wrong) {
+      expect(() => rcloneDeletions('mydrive:FraiTube', toDelete)).toThrow('Not a sync file')
+    }
   })
 
   it('refuses a missing remote or executable before running anything', async () => {
@@ -129,6 +200,20 @@ describe('syncWithFolder', () => {
     await syncWithFolder(a.engine, folder)
     expect(await syncWithFolder(b.engine, folder)).toMatchObject({ received: 1 })
     expect(b.storage.records('items').get('x')).toBe('shared')
+  })
+
+  it('deletes the files the engine tells it to, and nothing when the engine stopped', async () => {
+    const folder = testFolder('folder-delete')
+    const other = '00000000-0000-4000-8000-000000000001'
+    const name = syncFileName(1, 0)
+    const path = join(folder, 'FraiTube', other, name)
+    mkdirSync(join(folder, 'FraiTube', other), { recursive: true })
+    writeFileSync(path, 'x')
+    const result: SyncResult = { sent: 0, received: 0, computers: 1, unreadable: 0, changedKeys: {}, devices: [], encrypted: true, toDelete: { [other]: [name] } }
+    await syncWithFolder({ run: async () => ({ ...result, stopped: 'notice' }) }, folder)
+    expect(existsSync(path)).toBe(true)
+    await syncWithFolder({ run: async () => result }, folder)
+    expect(existsSync(path)).toBe(false)
   })
 
   it('refuses a folder that is missing or not chosen', async () => {
