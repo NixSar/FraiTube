@@ -108,24 +108,26 @@
     <a href="#download">Download</a> ·
     <a href="#features">Features</a> ·
     <a href="#sync">Sync</a> ·
+    <a href="#encryption">Encryption</a> ·
     <a href="#screenshots">Screenshots</a> ·
     <a href="#privacy">Privacy</a> ·
     <a href="#known-issues">Known issues</a>
   </nav>
   <p class="lead"><strong>An app for watching YouTube videos on Windows, Linux and Android, without an account and in sync on all your devices.</strong> Your subscriptions, history, favorites, playlists and watch positions live on your own devices and follow you from one to the next.</p>
   <a class="button" href="https://github.com/NixSar/FraiTube/releases/latest">Download FraiTube</a>
+  <p>On Windows (x64 and ARM), you can also install it with winget: <code>winget install NixSar.FraiTube</code></p>
   <img src="screenshots/new-videos.png" alt="New videos from your subscriptions, with the filter bar and Continue watching in the side column">
 </header>
 
 <section>
   <h2>Why FraiTube</h2>
-  <p>FraiTube grew out of a wish that the existing apps for watching YouTube without an account could not quite meet. I wanted one app on every system I use, with everything in sync between them. That was the main goal. The rest works much like the other apps, since they all aim at the same thing, getting as close as possible to what YouTube itself offers, without the enshittification.</p>
+  <p>FraiTube grew out of a wish that the existing apps for watching YouTube without an account could not quite meet. I wanted one app on every system I use, with everything in sync between them and my privacy respected. That was the main goal. The rest works much like the other apps, since they all aim at the same thing, getting as close as possible to what YouTube itself offers, without the enshittification.</p>
   <p>FraiTube is lovingly vibe coded, hence the name. It is written with the help of AI, thoroughly tested, and used every day by me, its developer. That is also why I did not contribute to the existing projects, since they all have rules against coding with the help of AI. I believe those rules are unnecessary when they hold back how usable such apps are. Usually, there are simply not enough volunteers working on them to polish and fix them as fast as the userbase wants, not to mention it is often utterly impossible to meet the needs of single users for a myriad of reasons.</p>
 </section>
 
 <section>
   <h2>A note on AI</h2>
-  <p>AI raises serious questions about who owns it, who pays for it and how, how it is used and by whom. It is already changing the world and will shape it a great deal in the coming years. Many of my opinions about it are very critical, above all about how big tech profits from it and pushes its rules on everyone else. Mountains of slop are also a real problem, overwhelming the existing systems and policies of software development. I do not consider this project slop. You are, however, very much entitled to do so. Even so, I think it would be foolish to ignore how freeing it is to be able to write complex software without months and years, and teams of volunteers. Not doing it will not stop big tech and will not help anyone. The harms will unfold anyway, only without the benefits.</p>
+  <p>AI raises serious questions about who owns it, who pays for it, and how and by whom it is used. It is already changing the world and will shape it a great deal in the coming years. Many of my opinions about it are very critical, above all about how big tech profits from it and pushes its rules on everyone else. Mountains of slop are also a real problem, overwhelming the existing systems and policies of software development. I do not consider this project slop. You are, however, very much entitled to do so. Even so, I think it would be foolish to ignore how freeing it is to be able to write complex software without months and years, and teams of volunteers. Not doing it will not stop big tech and will not help anyone. The harms will unfold anyway, only without the benefits.</p>
 </section>
 
 <section>
@@ -137,9 +139,17 @@
 </section>
 
 <section>
+  <h2 id="encryption">Encryption</h2>
+  <p>Sync can be end-to-end encrypted. Turn on encryption in the Sync settings, then enter the sync code on your other devices or scan it with your phone.</p>
+  <p>Sync files are encrypted with AES-256-GCM before they leave your device. The encryption key is derived from your sync code using PBKDF2 with SHA-512 and 600,000 iterations. The code itself is never uploaded.</p>
+  <p>Your storage provider cannot read your data. It can only see how many devices you sync, when they sync and roughly how much data they store. FraiTube deletes the old unencrypted files, but your provider may keep copies in its trash or version history.</p>
+  <p>Keep your sync code somewhere safe. If you lose a device, make a new code in the Sync settings and change the password of your storage.</p>
+</section>
+
+<section>
   <h2 id="features">Features</h2>
   <ul>
-    <li><strong>Sync across all your devices</strong> through a shared folder, WebDAV or rclone.</li>
+    <li><strong>Sync across all your devices</strong> through a shared folder, WebDAV or rclone, with optional end-to-end encryption.</li>
     <li><strong>Search and watch</strong>, with chapters, frame previews on the timeline and <strong>SponsorBlock</strong> segment skipping.</li>
     <li><strong>Subtitles</strong> in the font, size, color and position you choose, and <strong>volume up to 200%</strong>.</li>
     <li>The <strong>description, channel and comments</strong> under every video.</li>
@@ -170,7 +180,7 @@
 <section>
   <h2 id="privacy">Privacy</h2>
   <p>FraiTube connects to YouTube's and Google's servers to find and play videos, to the SponsorBlock server when you turn SponsorBlock on, and to GitHub to check for a newer version when it starts and on its About page; "Check for updates when FraiTube starts" in Settings turns off the check on start. While you type in the search box, the typed text goes to YouTube's suggestion service; "Suggest searches while typing" in Settings turns this off, and then nothing you type leaves FraiTube until you search.</p>
-  <p>It has no account, no tracking and no usage reports. Your subscriptions, history and settings stay on your computers and in the sync folder, WebDAV address or rclone remote you choose.</p>
+  <p>It has no account, no tracking and no usage reports. Your subscriptions, history and settings stay on your computers and in the sync folder, WebDAV address or rclone remote you choose. If you turn on encryption, your storage provider cannot read them.</p>
   <p>The Android app asks GitHub only when you press "Check for updates" on its About page, or when it starts if you turn on "Check for updates when FraiTube starts" in its Settings, which is off on the phone by default; it downloads a new version from GitHub only after you agree.</p>
 </section>
 
@@ -192,7 +202,7 @@
   <h2 id="download">Download</h2>
   <p>Get the latest version from the <a href="https://github.com/NixSar/FraiTube/releases/latest">Releases page</a>.</p>
   <ul>
-    <li>On <strong>Windows</strong>, download <code>FraiTube-&lt;version&gt;-setup.exe</code>, or <code>FraiTube-&lt;version&gt;-setup-arm64.exe</code> for a Windows on ARM computer, and run it. The installer is not signed, so Windows SmartScreen may show "Windows protected your PC"; click "More info", then "Run anyway".</li>
+    <li>On <strong>Windows</strong>, install it with winget: <code>winget install NixSar.FraiTube</code>. Or download <code>FraiTube-&lt;version&gt;-setup.exe</code>, or <code>FraiTube-&lt;version&gt;-setup-arm64.exe</code> for a Windows on ARM computer, and run it. The installer is not signed, so Windows SmartScreen may show "Windows protected your PC"; click "More info", then "Run anyway".</li>
     <li>On <strong>Linux</strong>, download <code>FraiTube-&lt;version&gt;-x86_64.AppImage</code>, or <code>FraiTube-&lt;version&gt;-aarch64.AppImage</code> for an ARM64 computer, make it executable with <code>chmod +x FraiTube-*.AppImage</code> or in its file properties, and run it.</li>
     <li>On <strong>Android</strong>, download <code>FraiTube-&lt;version&gt;.apk</code> and open it. Android asks once to allow installing apps from your browser or file manager. FraiTube for Android runs on phones and tablets with Android 11 or newer.</li>
   </ul>

@@ -1,6 +1,6 @@
 # FraiTube
 
-[Download](https://github.com/NixSar/FraiTube#download) · [Features](https://github.com/NixSar/FraiTube#features) · [Sync](https://github.com/NixSar/FraiTube#sync-across-your-devices) · [Android](https://github.com/NixSar/FraiTube#android) · [Screenshots](https://github.com/NixSar/FraiTube#screenshots) · [Privacy](https://github.com/NixSar/FraiTube#privacy) · [Known issues](https://github.com/NixSar/FraiTube#known-issues-and-limitations)
+[Download](https://github.com/NixSar/FraiTube#download) · [Features](https://github.com/NixSar/FraiTube#features) · [Sync](https://github.com/NixSar/FraiTube#sync-across-your-devices) · [Encryption](https://github.com/NixSar/FraiTube#encryption) · [Android](https://github.com/NixSar/FraiTube#android) · [Screenshots](https://github.com/NixSar/FraiTube#screenshots) · [Privacy](https://github.com/NixSar/FraiTube#privacy) · [Known issues](https://github.com/NixSar/FraiTube#known-issues-and-limitations)
 
 **FraiTube is an app for watching YouTube videos on Windows, Linux and Android, without an account and in sync on all your devices.** Your subscriptions, history, favorites, playlists and watch positions live on your own devices and follow you from one to the next.
 
@@ -24,12 +24,15 @@ Once that place is set, FraiTube syncs when it starts, every 5 to 60 minutes whi
 
 **No account, no sign-up and no FraiTube server.** Your data goes only to the place you chose.
 
-**Encrypted when you want it.** FraiTube asks when you set up sync, and "Turn on" under Encryption in the Sync settings does it later. Enter the code it shows on your other devices, or scan it with FraiTube on your phone. Until you do, those devices send nothing and keep their changes. Only your devices can then read the sync files. "Turn off" in the same place goes back, and each other device asks before it continues without encryption.
+## Encryption
 
-- The storage provider can still see how many devices you sync, when they sync and roughly how much.
-- FraiTube deletes its old readable files, but a copy in the provider's trash or version history stays there until you delete it.
-- Keep the code. If every device loses it, the encrypted files cannot be opened; the data on your devices stays, and "Make a new code" starts again.
-- If you lose a device, press "Make a new code", and change the password of your sync place too, because the lost device has it.
+Sync can be end-to-end encrypted. Turn on encryption in the Sync settings, then enter the sync code on your other devices or scan it with your phone.
+
+Sync files are encrypted with AES-256-GCM before they leave your device. The encryption key is derived from your sync code using PBKDF2 with SHA-512 and 600,000 iterations. The code itself is never uploaded.
+
+Your storage provider cannot read your data. It can only see how many devices you sync, when they sync and roughly how much data they store. FraiTube deletes the old unencrypted files, but your provider may keep copies in its trash or version history.
+
+Keep your sync code somewhere safe. If you lose a device, make a new code in the Sync settings and change the password of your storage.
 
 ## Why FraiTube
 
@@ -43,7 +46,7 @@ The developer uses it as their primary way to watch YouTube, so you can rest ass
 
 ## Features
 
-- **Sync across all your devices** through a shared folder, WebDAV or rclone, encrypted if you turn it on.
+- **Sync across all your devices** through a shared folder, WebDAV or rclone, with optional end-to-end encryption.
 - **Search and watch**, with chapters, frame previews on the timeline and **SponsorBlock** segment skipping.
 - **Subtitles** in the font, size, color and position you choose, and **volume up to 200%**.
 - **Audio languages**: pick another one, dubbed or auto-dubbed, in videos that have more than one.
@@ -70,9 +73,17 @@ The developer uses it as their primary way to watch YouTube, so you can rest ass
 
 ## Privacy
 
-FraiTube connects to YouTube's and Google's servers to find and play videos, to the SponsorBlock server when you turn SponsorBlock on, and to GitHub to check for a newer version when it starts and on its About page; "Check for updates when FraiTube starts" in Settings turns off the check on start. While you type in the search box, the typed text goes to YouTube's suggestion service; "Suggest searches while typing" in Settings turns this off, and then nothing you type leaves FraiTube until you search. It has no account, no tracking and no usage reports. On a computer every video comes to YouTube as a new visitor, unless YouTube refuses its desktop site and FraiTube goes on in another way. In the other ways, and in the Android app, YouTube sees the videos you watch and your searches as coming from one visitor, as in a browser without an account, so it can link them to each other. The visitor number is never saved, and FraiTube gets a new one each time it starts and whenever YouTube refuses the old one; under Debugging in Settings you can choose for each way whether every video gets a new one. Your subscriptions, history and settings stay on your devices and in the sync folder, WebDAV address or rclone remote you choose. With encryption turned on on all your devices, whoever runs that place cannot read them, and sees only how many devices sync, when, and roughly how much. The Android app uses the camera only while you scan a sync code, and the picture never leaves the phone. The Android app asks GitHub only when you press "Check for updates" on its About page, or when it starts if you turn on "Check for updates when FraiTube starts" in its Settings, which is off on the phone by default; it downloads a new version from GitHub only after you agree.
+FraiTube has no account, no tracking and no usage reports. Your subscriptions, history and settings stay on your devices and in the sync folder, WebDAV address or rclone remote you choose. If you turn on encryption, your storage provider cannot read them.
 
-"Verbose logging", under Debugging at the end of Settings, is off unless you turn it on, and warns you first. While it is on, a banner on every page says so, and FraiTube writes what it does into a log file on your device: the videos you open, your searches, the channels you visit and every request to YouTube with its answer and timing. Passwords and playback tokens are left out. The app never sends the log anywhere; the file is in the `logs` folder of FraiTube's data folder on a computer, and in the app's own storage on a phone, where "Save a copy of the log" gets it out. It holds at most 20 MB, and "Delete log" removes it.
+FraiTube connects to YouTube and Google to find and play videos, to SponsorBlock if you turn it on, and to GitHub to check for updates. The update check at start can be turned on or off in Settings. It is on by default on a computer and off on Android.
+
+While you type in the search box, the text goes to YouTube's suggestion service. Turn off "Suggest searches while typing" in Settings, and nothing is sent until you search.
+
+On a computer, YouTube normally sees each video as coming from a new visitor. On Android, and whenever YouTube refuses its desktop site, it sees your videos and searches as coming from one visitor and can link them to each other. FraiTube never saves this visitor number and gets a new one each time it starts. Under Debugging in Settings you can choose a new one for every video.
+
+The Android app uses the camera only to scan a sync code. The picture never leaves the phone.
+
+"Verbose logging" under Debugging is off by default. While it is on, FraiTube writes the videos you open, your searches, the channels you visit and its requests to YouTube to a log file on your device. Passwords and playback tokens are left out. The app never sends the log anywhere, and "Delete log" removes it.
 
 ## Known issues and limitations
 
