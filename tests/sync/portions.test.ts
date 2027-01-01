@@ -142,10 +142,13 @@ describe('a large amount of records', () => {
     const folder = testFolder('meanwhile')
     const root = join(folder, 'root')
     const a = computer(folder)
+    // In one transaction, because each one waits for the disk.
+    a.storage.db.exec('BEGIN')
     for (let index = 0; index < 1000; index++) {
       a.setTime(1000 + index)
       a.storage.records('items').put(`key ${index}`, 'first')
     }
+    a.storage.db.exec('COMMIT')
     a.setTime(9000)
     const { engine, before } = watched(a.storage)
     let reads = 0
