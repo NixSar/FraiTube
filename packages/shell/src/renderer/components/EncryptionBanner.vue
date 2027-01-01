@@ -9,13 +9,14 @@ import { setSetting, settings } from '../settings'
 /**
  * The banner above the top bar that asks about the encryption of the sync data: whether to encrypt, for
  * the code of the user's other devices, or whether to go on without encryption. It leads to the Sync
- * settings, where it is explained and done.
+ * settings, where it is explained and done. It also tells when a change was cut off.
  */
 const TEXTS = {
   code: 'Your sync data is encrypted. Enter the code to keep syncing.',
   continue: 'Encryption was turned off on another device. Continue without encryption?',
   choose: 'Encrypt your sync data? Nothing is sent until you choose.',
-  offer: 'Encrypt your sync data, so the storage provider can no longer read it?'
+  offer: 'Encrypt your sync data, so the storage provider can no longer read it?',
+  unfinished: 'Encryption is not finished yet. FraiTube continues with the next sync.'
 }
 
 const router = useRouter()
@@ -48,6 +49,7 @@ function notNow(): void {
   >
     <span class="text">{{ TEXTS[shown] }}</span>
     <button
+      v-if="shown !== 'unfinished'"
       type="button"
       class="main"
       @click="showSettings"

@@ -60,7 +60,7 @@ function roundedSize(length: number): number {
  * the length of the locked part, the one-time number, and the locked part.
  */
 export async function sealSyncFile(file: SyncFile, name: string, key: SyncKey): Promise<Uint8Array<ArrayBuffer>> {
-  const packed = encodeSyncFile(file)
+  const packed = await encodeSyncFile(file)
   const plain = new Uint8Array(roundedSize(LENGTH_BYTES + packed.length))
   new DataView(plain.buffer).setUint32(0, packed.length)
   plain.set(packed, LENGTH_BYTES)
@@ -108,7 +108,7 @@ export async function openSyncFile(content: Uint8Array, computerId: string, name
   if (length > plain.length - LENGTH_BYTES) {
     throw new Error('Not a FraiTube sync file')
   }
-  const file = decodeSyncFile(plain.slice(LENGTH_BYTES, LENGTH_BYTES + length), now)
+  const file = await decodeSyncFile(plain.slice(LENGTH_BYTES, LENGTH_BYTES + length), now)
   if (file.computerId !== computerId) {
     throw new Error('The file belongs to another computer')
   }

@@ -21,7 +21,7 @@ describe('createSyncEngine', () => {
 
     expect(await a.engine.run(root)).toMatchObject({ sent: 2, received: 0, computers: 0 })
     const [name] = ownFiles(root, a.storage.computerId)
-    const file = decodeSyncFile(readFileSync(join(root, a.storage.computerId, name ?? '')))
+    const file = await decodeSyncFile(readFileSync(join(root, a.storage.computerId, name ?? '')))
     expect(file.computerId).toBe(a.storage.computerId)
     expect(file.changes.map((change) => change.key)).toEqual(['one', 'two'])
 
@@ -125,7 +125,7 @@ describe('createSyncEngine', () => {
     const other = '00000000-0000-4000-8000-000000000001'
     mkdirSync(join(root, other), { recursive: true })
     const { encodeSyncFile } = await import('../../packages/sync/src/format')
-    writeFileSync(join(root, other, syncFileName(2000, 0)), encodeSyncFile({
+    writeFileSync(join(root, other, syncFileName(2000, 0)), await encodeSyncFile({
       format: 'fraitube-sync',
       version: 1,
       computerId: other,

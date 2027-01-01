@@ -9,7 +9,7 @@ import type { SyncDevice } from '../../packages/sync/src/types'
 
 const status: SyncStatus = {
   mode: 'folder', running: false, lastSyncAt: 1, sent: 0, received: 0, computers: 0, unreadable: 0,
-  encryption: 'off', asked: false, mayContinue: false, stoppedBy: [], devices: []
+  encryption: 'off', asked: false, mayContinue: false, changing: false, unfinished: false, stoppedBy: [], devices: []
 }
 const device: SyncDevice = { id: 'x', state: 'read', lastAt: 1, unread: 0 }
 
@@ -38,6 +38,17 @@ describe('the encryption banner', () => {
     expect(encryptionBanner({ ...status, encryption: 'waiting', mayContinue: true }, true, true)).toBe('code')
     // Not while encrypted files are left.
     expect(encryptionBanner({ ...status, encryption: 'waiting', notice: 'off' }, true, true)).toBe('code')
+  })
+
+  it('asks nothing while the answer is carried out, and tells of a change that was cut off', () => {
+    const on: SyncStatus = { ...status, encryption: 'on', unfinished: true }
+    for (const one of [status, on, { ...status, encryption: 'ask' as const }, { ...status, encryption: 'waiting' as const }]) {
+      expect(encryptionBanner(one, true, false)).toBeDefined()
+      expect(encryptionBanner({ ...one, changing: true }, true, false)).toBeUndefined()
+    }
+    expect(encryptionBanner(on, true, true)).toBe('unfinished')
+    expect(encryptionBanner({ ...on, lastError: 'not reachable' }, true, true)).toBe('unfinished')
+    expect(encryptionBanner({ ...on, encryption: 'waiting' }, true, true)).toBe('code')
   })
 
   it('goes with what the settings say about waiting', () => {

@@ -10,13 +10,13 @@ export const SECOND_COMPUTER = '00000000-0000-4000-8000-00000000c0de'
 export const SYNCED_ACCENT = '#d9663d'
 
 describe('app check sync folder', () => {
-  it('holds a file from a second computer with a subscription, a synced setting and a local setting', () => {
+  it('holds a file from a second computer with a subscription, a synced setting and a local setting', async () => {
     const folder = join(TEST_DATA_DIR, 'sync', 'app-check', SYNC_ROOT_FOLDER, SECOND_COMPUTER)
     rmSync(folder, { recursive: true, force: true })
     mkdirSync(folder, { recursive: true })
     const time = Date.now()
     const name = syncFileName(time, 0)
-    writeFileSync(join(folder, name), encodeSyncFile({
+    writeFileSync(join(folder, name), await encodeSyncFile({
       format: 'fraitube-sync',
       version: 1,
       computerId: SECOND_COMPUTER,
@@ -35,6 +35,6 @@ describe('app check sync folder', () => {
       ]
     }))
     expect(readdirSync(folder)).toEqual([name])
-    expect(decodeSyncFile(readFileSync(join(folder, name))).changes).toHaveLength(3)
+    expect((await decodeSyncFile(readFileSync(join(folder, name)))).changes).toHaveLength(3)
   })
 })

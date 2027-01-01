@@ -25,6 +25,7 @@ import type { SettingsStore } from './settingsStore'
 import { changeChannels, changedPlaylists } from './syncChanges'
 import { createSyncRunner, type SyncCodeStore } from './syncRunner'
 import { afterSearch, syncBeforeQuit } from './syncTiming'
+import { diskWait } from './waitForDisk'
 
 /** How often the timer checks whether a sync is due. */
 const CHECK_MS = 60_000
@@ -61,14 +62,14 @@ export interface SyncService {
 export function registerSyncHandlers(options: SyncServiceOptions): SyncService {
   const { settings, storage } = options
   const now = options.now ?? Date.now
-  const engine = createSyncEngine({ storage, tables: options.tables, now })
+  const engine = createSyncEngine({ storage, tables: options.tables, now, waitForDisk: diskWait(storage.db) })
   function currentMode(): SyncMode {
     const mode = settings.get(SyncSettingKey.mode)
     return isSyncMode(mode) ? mode : 'off'
   }
 
   /** Tells every window what the merge changed. */
-  function announce(changed: SyncResult['changedKeys']): void {
+  function announce(changed: SyncResult['changedKeys'], allRead: boolean): void {
     for (const key of changed['settings'] ?? []) {
       try {
         sendToWindows(IpcChannel.settingChanged, key, settings.get(key))
@@ -76,7 +77,7 @@ export function registerSyncHandlers(options: SyncServiceOptions): SyncService {
         // A setting of a module this computer does not have.
       }
     }
-    if (changedPlaylists(changed)) {
+    if (allRead && changedPlaylists(changed)) {
       options.tidyPlaylists()
     }
     for (const channel of changeChannels(changed)) {

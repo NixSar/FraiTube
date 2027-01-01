@@ -15,6 +15,8 @@ interface Device extends TestComputer {
   restart(): void
   values: Map<string, unknown>
   statuses: SyncStatus[]
+  /** Whether every file could be read, as told with each merge. */
+  allRead: boolean[]
   /** What is thrown by the next syncs, for a place that cannot be reached. */
   fail: { error?: Error; afterRun?: boolean }
   saved: { text?: string }
@@ -41,6 +43,7 @@ function device(folder: string, name: string, encryption: '' | 'off' = 'off'): D
     [SyncSettingKey.encryptAsked, false]
   ])
   const statuses: SyncStatus[] = []
+  const allRead: boolean[] = []
   const fail: Device['fail'] = {}
   const saved: Device['saved'] = {}
   const afterSync: SyncRunOptions[] = []
@@ -71,7 +74,7 @@ function device(folder: string, name: string, encryption: '' | 'off' = 'off'): D
       return result
     },
     announceStatus: (status) => statuses.push(status),
-    announceChanges: () => undefined,
+    announceChanges: (_changed, all) => allRead.push(all),
     now: () => clock
   })
   const runner = start()
@@ -86,6 +89,7 @@ function device(folder: string, name: string, encryption: '' | 'off' = 'off'): D
     },
     values,
     statuses,
+    allRead,
     fail,
     saved,
     syncs: afterSync,
@@ -596,7 +600,8 @@ describe('running', () => {
     const [first, second, on] = await Promise.all([a!.runner.run(), a!.runner.run(), a!.runner.turnOn(false)])
     expect(first).toEqual(second)
     expect(on.encryption).toBe('on')
-    expect(a!.statuses.map((status) => status.running)).toEqual([true, false, true, false])
+    // The second one is told at once, while the first still runs.
+    expect(a!.statuses.map((status) => [status.running, status.changing])).toEqual([[true, false], [true, true], [false, true], [true, true], [false, false]])
   })
 
   it('never puts the code into the status or an error', async () => {
@@ -604,5 +609,74 @@ describe('running', () => {
     const failure = await b!.runner.enterCode('AAAA-BBBB-CCCC-DDDD').catch((error: unknown) => String(error))
     expect(failure).not.toContain('AAAA')
     expect(JSON.stringify([a!.statuses, b!.statuses])).not.toContain(code)
+  })
+})
+
+describe('what the status tells about a change of the encryption', () => {
+  it('tells it from the first moment until it is done', async () => {
+    const { list: [a, b] } = devices('change-told', 'a', 'b')
+    const on = a!.runner.turnOn(false)
+    expect(a!.statuses.at(-1)).toMatchObject({ changing: true })
+    expect(await on).toMatchObject({ changing: false, unfinished: false })
+    await b!.runner.run()
+    const entering = b!.runner.enterCode(await a!.runner.code())
+    expect(b!.statuses.at(-1)).toMatchObject({ encryption: 'waiting', changing: true })
+    expect(await entering).toMatchObject({ encryption: 'on', changing: false })
+    const off = a!.runner.turnOff(false)
+    expect(a!.statuses.at(-1)).toMatchObject({ changing: true })
+    await off
+    expect(a!.statuses.at(-1)).toMatchObject({ encryption: 'off', changing: false })
+  })
+
+  it('no longer tells it once it failed, with the reason until the next sync', async () => {
+    const { list: [a, b] } = devices('change-failed', 'a', 'b')
+    await a!.runner.turnOn(false)
+    await b!.runner.run()
+    await expect(b!.runner.enterCode('AAAA-BBBB-CCCC-DDDD')).rejects.toThrow('not the code')
+    expect(b!.statuses.at(-1)).toMatchObject({ encryption: 'waiting', changing: false, running: false, unfinished: false, changeError: 'This is not the code of your other devices' })
+    expect(await b!.runner.run()).toMatchObject({ changeError: undefined })
+    // A text that is no code at all starts nothing.
+    b!.statuses.length = 0
+    await expect(b!.runner.enterCode('not a code')).rejects.toThrow('16 letters and digits')
+    expect(b!.statuses).toEqual([])
+  })
+
+  it('tells that it is not finished when it was cut off after the code was saved, until a sync finished it', async () => {
+    const { list: [a] } = devices('change-cut', 'a')
+    a!.fail = Object.assign(a!.fail, { error: new Error('connection lost'), afterRun: true })
+    await expect(a!.runner.turnOn(false)).rejects.toThrow('connection lost')
+    expect(a!.statuses.at(-1)).toMatchObject({ encryption: 'on', changing: false, unfinished: true })
+    // Also after the app started anew and while the place still cannot be reached.
+    a!.restart()
+    a!.fail.afterRun = false
+    expect(await a!.runner.run()).toMatchObject({ encryption: 'on', unfinished: true })
+    a!.fail.error = undefined
+    expect(await a!.runner.run()).toMatchObject({ encryption: 'on', unfinished: false })
+  })
+
+  it('does not call encryption unfinished when it was being turned off', async () => {
+    const { list: [a] } = await encrypted('change-cut-off', 'a')
+    a!.fail = Object.assign(a!.fail, { error: new Error('connection lost'), afterRun: true })
+    await expect(a!.runner.turnOff(false)).rejects.toThrow('connection lost')
+    expect(a!.statuses.at(-1)).toMatchObject({ encryption: 'off', unfinished: false })
+  })
+})
+
+describe('what is told about a merge', () => {
+  it('says whether a file could not be read, damaged or with another code, so nothing counts as gone then', async () => {
+    const { folder, list: [a] } = devices('merge-told', 'a')
+    await a!.runner.run()
+    expect(a!.allRead.at(-1)).toBe(true)
+    const path = plant(folder, syncFileName(1, 0))
+    await a!.runner.run()
+    expect(a!.allRead.at(-1)).toBe(false)
+    rmSync(path)
+    await a!.runner.turnOn(false)
+    expect(a!.allRead.at(-1)).toBe(true)
+    const b = device(folder, 'b', '')
+    await b.runner.run()
+    await b.runner.newCode()
+    await a!.runner.run()
+    expect(a!.allRead.at(-1)).toBe(false)
   })
 })

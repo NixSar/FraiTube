@@ -1,16 +1,23 @@
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { StatementSync } from 'node:sqlite'
 import { isSafeName, type ModuleSchema, type Storage } from '@fraitube/storage'
 import { keyIdOf, openSyncFile, sealSyncFile, type SyncKey } from './encryption'
 import { decodeSyncFile, encodeSyncFile, isComputerId, isEncryptedName, isNoticeName, isSyncFileName, MAX_DEVICE_NAME_LENGTH, MAX_SYNC_FILE_BYTES, noticeName, syncFileName, syncFileTime } from './format'
-import { isNewer, type RecordVersion } from './merge'
+import { isNewer } from './merge'
+import { pause } from './pause'
 import type { SyncChange, SyncFile, SyncNotice, SyncResult } from './types'
 
 /** Own files kept before they are replaced by one file holding all own records. */
 export const MAX_OWN_FILES = 20
 /** Longest text of the changes in one file. Even with four bytes for each letter, every device can read that. */
 const MAX_CHANGES_LENGTH = 12 * 1024 * 1024
+/**
+ * Records read or written at once. Everything else gets a turn after each portion. An older SQLite
+ * takes 999 values in one statement, and a record has four.
+ */
+const PORTION = 200
+/** Longest text of the records written at once. */
+const PORTION_LENGTH = 512 * 1024
 /** What a device is called whose name is not known. */
 export const NAMELESS_DEVICE = 'Device without a name'
 
@@ -62,6 +69,8 @@ export interface SyncEngineOptions {
   /** The record tables that sync. Changes for any other table are ignored. */
   tables: readonly string[]
   now?: () => number
+  /** Waits until everything written to the database is on the disk. Without it, the database waits after every step as it does elsewhere. */
+  waitForDisk?: (() => Promise<void>) | undefined
 }
 
 /**
@@ -145,16 +154,46 @@ async function readLimited(path: string): Promise<Uint8Array> {
   return readFile(path)
 }
 
-interface TableStatements {
-  unsent: StatementSync
-  own: StatementSync
-  all: StatementSync
-  select: StatementSync
-  write: StatementSync
+/** The changes in groups that are written at once, each of one table. Those of a table keep their order. */
+function portions(changes: readonly SyncChange[]): SyncChange[][] {
+  const byTable = new Map<string, SyncChange[]>()
+  for (const change of changes) {
+    const list = byTable.get(change.table)
+    if (list) {
+      list.push(change)
+    } else {
+      byTable.set(change.table, [change])
+    }
+  }
+  const groups: SyncChange[][] = []
+  for (const list of byTable.values()) {
+    let group: SyncChange[] = []
+    let length = 0
+    for (const change of list) {
+      const size = change.data?.length ?? 0
+      if (group.length >= PORTION || (group.length > 0 && length + size > PORTION_LENGTH)) {
+        groups.push(group)
+        group = []
+        length = 0
+      }
+      group.push(change)
+      length += size
+    }
+    groups.push(group)
+  }
+  return groups
 }
 
+/** As many groups of values as there are rows, each with a place for every column. */
+function places(rows: number, columns: number): string {
+  return Array<string>(rows).fill(`(${Array<string>(columns).fill('?').join(', ')})`).join(', ')
+}
+
+/** Which records: those not sent yet, those this computer sent, or every one. */
+type Kind = 'unsent' | 'own' | 'all'
+
 export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
-  const { storage } = options
+  const { storage, waitForDisk } = options
   const db = storage.db
   const own = storage.computerId
   const now = options.now ?? Date.now
@@ -165,11 +204,6 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     }
   }
 
-  const readVersion = db.prepare('SELECT changed_at, computer_id FROM sync_versions WHERE tbl = ? AND key = ?')
-  const writeVersion = db.prepare(
-    `INSERT INTO sync_versions (tbl, key, changed_at, computer_id) VALUES (?, ?, ?, ?)
-     ON CONFLICT (tbl, key) DO UPDATE SET changed_at = excluded.changed_at, computer_id = excluded.computer_id`
-  )
   const readFiles = db.prepare('SELECT name FROM sync_read_files WHERE computer_id = ?')
   const markRead = db.prepare('INSERT INTO sync_read_files (computer_id, name) VALUES (?, ?) ON CONFLICT DO NOTHING')
   const forgetRead = db.prepare('DELETE FROM sync_read_files WHERE computer_id = ? AND name = ?')
@@ -180,27 +214,19 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   const writers = db.prepare('SELECT DISTINCT computer_id FROM sync_versions')
   const forgetWriter = db.prepare('DELETE FROM sync_versions WHERE computer_id = ?')
 
-  const statements = new Map<string, TableStatements>()
-  for (const table of tables) {
-    statements.set(table, {
-      unsent: db.prepare(
-        `SELECT r.key, r.data, r.changed_at, r.removed FROM ${table} r
-         LEFT JOIN sync_versions v ON v.tbl = ? AND v.key = r.key
-         WHERE v.changed_at IS NULL OR v.changed_at != r.changed_at
-         ORDER BY r.changed_at, r.key`
-      ),
-      own: db.prepare(
-        `SELECT r.key, r.data, r.changed_at, r.removed FROM ${table} r
-         JOIN sync_versions v ON v.tbl = ? AND v.key = r.key AND v.changed_at = r.changed_at AND v.computer_id = ?
-         ORDER BY r.changed_at, r.key`
-      ),
-      all: db.prepare(`SELECT key, data, changed_at, removed FROM ${table} ORDER BY changed_at, key`),
-      select: db.prepare(`SELECT key, data, changed_at, removed FROM ${table} WHERE key = ?`),
-      write: db.prepare(
-        `INSERT INTO ${table} (key, data, changed_at, removed) VALUES (?, ?, ?, ?)
-         ON CONFLICT (key) DO UPDATE SET data = excluded.data, changed_at = excluded.changed_at, removed = excluded.removed`
-      )
-    })
+  /** What follows FROM for the records of a kind in a table, and the values it takes. */
+  function records(table: string, kind: Kind): { from: string; values: string[] } {
+    switch (kind) {
+      case 'unsent': return {
+        from: `${table} r LEFT JOIN sync_versions v ON v.tbl = ? AND v.key = r.key WHERE (v.changed_at IS NULL OR v.changed_at != r.changed_at)`,
+        values: [table]
+      }
+      case 'own': return {
+        from: `${table} r JOIN sync_versions v ON v.tbl = ? AND v.key = r.key AND v.changed_at = r.changed_at AND v.computer_id = ? WHERE 1 = 1`,
+        values: [table, own]
+      }
+      case 'all': return { from: `${table} r WHERE 1 = 1`, values: [] }
+    }
   }
 
   function transaction(work: () => void): void {
@@ -218,24 +244,57 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     return { table, key: row.key, data: row.removed === 1 ? null : row.data, changedAt: row.changed_at, removed: row.removed === 1 }
   }
 
-  function collect(kind: 'unsent' | 'own' | 'all'): SyncChange[] {
+  function count(kind: Kind): number {
+    let total = 0
+    for (const table of tables) {
+      const { from, values } = records(table, kind)
+      total += (db.prepare(`SELECT COUNT(*) AS total FROM ${from}`).get(...values) as { total: number }).total
+    }
+    return total
+  }
+
+  /**
+   * The records of a kind, oldest change first. They are read in portions, so a record the user changes
+   * meanwhile can be in here twice, the newer change last. A change always gets a later time than the
+   * record had, so none is passed over that was not read.
+   */
+  async function collect(kind: Kind): Promise<SyncChange[]> {
     const changes: SyncChange[] = []
-    for (const [table, statement] of statements) {
-      const rows = (kind === 'unsent' ? statement.unsent.all(table) : kind === 'own' ? statement.own.all(table, own) : statement.all.all()) as unknown as Row[]
-      for (const row of rows) {
-        changes.push(toChange(table, row))
-      }
+    for (const table of tables) {
+      const { from, values } = records(table, kind)
+      const next = db.prepare(
+        `SELECT r.key, r.data, r.changed_at, r.removed FROM ${from} AND (r.changed_at, r.key) > (?, ?)
+         ORDER BY r.changed_at, r.key LIMIT ${PORTION}`
+      )
+      let rows: Row[]
+      let after: Pick<Row, 'changed_at' | 'key'> = { changed_at: Number.MIN_SAFE_INTEGER, key: '' }
+      do {
+        rows = next.all(...values, after.changed_at, after.key) as unknown as Row[]
+        changes.push(...rows.map((row) => toChange(table, row)))
+        after = rows.at(-1) ?? after
+        await pause()
+      } while (rows.length === PORTION)
     }
     return changes
   }
 
-  /** Notes that these records are in this computer's own files, as of the times they were collected with. */
-  function markSent(changes: readonly SyncChange[]): void {
-    transaction(() => {
-      for (const change of changes) {
-        writeVersion.run(change.table, change.key, change.changedAt, own)
-      }
-    })
+  /** Notes which computer made these changes of one table. */
+  function writeVersions(table: string, changes: readonly SyncChange[], computerId: string): void {
+    db.prepare(
+      `INSERT INTO sync_versions (tbl, key, changed_at, computer_id) VALUES ${places(changes.length, 4)}
+       ON CONFLICT (tbl, key) DO UPDATE SET changed_at = excluded.changed_at, computer_id = excluded.computer_id`
+    ).run(...changes.flatMap((change) => [table, change.key, change.changedAt, computerId]))
+  }
+
+  /**
+   * Notes that these records are in this computer's own files, as of the times they were collected with.
+   * Cut off in between, the rest counts as not sent and is sent again.
+   */
+  async function markSent(changes: readonly SyncChange[]): Promise<void> {
+    for (const portion of portions(changes)) {
+      transaction(() => writeVersions(portion[0]!.table, portion, own))
+      await pause()
+    }
   }
 
   /** Writes a file under a temporary name and then renames it, so no computer ever reads half a file. */
@@ -251,13 +310,15 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     const name = nameAt(sequence)
     const file: SyncFile = { format: 'fraitube-sync', version: 1, computerId: own, createdAt, ...content }
     const temporary = join(folder, `${name}.tmp`)
-    await writeFile(temporary, key ? await sealSyncFile({ ...file, ...(deviceName ? { deviceName } : {}) }, name, key) : encodeSyncFile(file))
+    await writeFile(temporary, key ? await sealSyncFile({ ...file, ...(deviceName ? { deviceName } : {}) }, name, key) : await encodeSyncFile(file))
     await rename(temporary, join(folder, name))
     return name
   }
 
   /** Writes changes into as many files as keep each one small enough to be read, and at least one. */
   async function writeChanges(folder: string, changes: readonly SyncChange[], options: SyncRunOptions): Promise<void> {
+    // No other computer may get a change that a power cut could still take from this one.
+    await waitForDisk?.()
     let part: SyncChange[] = []
     let size = 0
     for (const change of changes) {
@@ -315,23 +376,23 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
   async function send(folder: string, options: SyncRunOptions): Promise<number> {
     const { key } = options
     const before = await ownSyncFiles(folder)
-    const changes = collect('unsent')
+    const changes = await collect('unsent')
     // Own files that are gone were deleted by a device that did not know better, so everything in them is
     // sent again. A computer with nothing to send writes one encrypted file too, which tells the others
     // that it has the code.
     let outdated = (readFiles.all(own) as { name: string }[]).some(({ name }) => !before.includes(name))
-    outdated ||= before.length === 0 && (key !== undefined ? changes.length === 0 || collect('own').length > 0 : collect('own').length > 0)
+    outdated ||= before.length === 0 && (key !== undefined ? changes.length === 0 || count('own') > 0 : count('own') > 0)
     for (const name of before) {
       outdated ||= isEncryptedName(name) ? !key || await keyIdIn(folder, name) !== key.id : key !== undefined
     }
     if (changes.length > 0) {
       await writeChanges(folder, changes, options)
-      markSent(changes)
+      await markSent(changes)
     }
     // Many small files are replaced by one copy of all own records. It is written before they are deleted.
     const files = await ownSyncFiles(folder)
     if (outdated || files.length > MAX_OWN_FILES) {
-      await writeChanges(folder, collect('own'), options)
+      await writeChanges(folder, await collect('own'), options)
       await deleteOwn(folder, files)
     }
     await noteOwnFiles(folder)
@@ -348,10 +409,10 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
       }
     }
     const before = await ownSyncFiles(folder)
-    const sent = collect('unsent').length
-    const changes = collect('all')
+    const sent = count('unsent')
+    const changes = await collect('all')
     await writeChanges(folder, changes, options)
-    markSent(changes)
+    await markSent(changes)
     await deleteOwn(folder, before)
     await noteOwnFiles(folder)
     return sent
@@ -440,28 +501,47 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
     return { code: false, unknown }
   }
 
-  function currentVersion(table: string, row: Row | undefined): RecordVersion | undefined {
-    if (!row) {
-      return undefined
+  /** Writes those changes of one table that win over what is here, all or none, and adds them to the result. */
+  function applyPortion(computerId: string, table: string, changes: readonly SyncChange[], result: SyncResult): void {
+    const won = new Map<string, SyncChange>()
+    transaction(() => {
+      const current = new Map((db.prepare(
+        `SELECT r.key, r.changed_at, v.computer_id FROM ${table} r
+         LEFT JOIN sync_versions v ON v.tbl = ? AND v.key = r.key AND v.changed_at = r.changed_at
+         WHERE r.key IN ${places(1, changes.length)}`
+      ).all(table, ...changes.map(({ key }) => key)) as { key: string; changed_at: number; computer_id: string | null }[])
+        // A record whose version is not known was changed here.
+        .map((row) => [row.key, { changedAt: row.changed_at, computerId: row.computer_id ?? own }]))
+      for (const change of changes) {
+        const version = { changedAt: change.changedAt, computerId }
+        if (isNewer(version, current.get(change.key))) {
+          current.set(change.key, version)
+          won.set(change.key, change)
+        }
+      }
+      if (won.size > 0) {
+        const winners = [...won.values()]
+        db.prepare(
+          `INSERT INTO ${table} (key, data, changed_at, removed) VALUES ${places(winners.length, 4)}
+           ON CONFLICT (key) DO UPDATE SET data = excluded.data, changed_at = excluded.changed_at, removed = excluded.removed`
+        ).run(...winners.flatMap((change) => [change.key, change.removed ? null : change.data, change.changedAt, change.removed ? 1 : 0]))
+        writeVersions(table, winners, computerId)
+      }
+    })
+    if (won.size > 0) {
+      result.received += won.size
+      const keys = result.changedKeys[table] ??= []
+      for (const key of won.keys()) {
+        keys.push(key)
+      }
     }
-    const seen = readVersion.get(table, row.key) as { changed_at: number; computer_id: string } | undefined
-    return { changedAt: row.changed_at, computerId: seen && seen.changed_at === row.changed_at ? seen.computer_id : own }
   }
 
-  function apply(computerId: string, changes: readonly SyncChange[], result: SyncResult): void {
-    for (const change of changes) {
-      const statement = statements.get(change.table)
-      if (!statement) {
-        continue
-      }
-      const row = statement.select.get(change.key) as Row | undefined
-      if (!isNewer({ changedAt: change.changedAt, computerId }, currentVersion(change.table, row))) {
-        continue
-      }
-      statement.write.run(change.key, change.removed ? null : change.data, change.changedAt, change.removed ? 1 : 0)
-      writeVersion.run(change.table, change.key, change.changedAt, computerId)
-      result.received++
-      ;(result.changedKeys[change.table] ??= []).push(change.key)
+  /** Merges the changes of a file in portions. What a cut-off one left is merged again without effect. */
+  async function apply(computerId: string, changes: readonly SyncChange[], result: SyncResult): Promise<void> {
+    for (const portion of portions(changes.filter(({ table }) => tables.has(table)))) {
+      applyPortion(computerId, portion[0]!.table, portion, result)
+      await pause()
     }
   }
 
@@ -534,12 +614,13 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
             continue
           }
           const content = await readLimited(join(folder, name))
-          const file = fits ? await openSyncFile(content, id, name, fits, now()) : decodeSyncFile(content, now())
+          const file = fits ? await openSyncFile(content, id, name, fits, now()) : await decodeSyncFile(content, now())
           if (file.computerId !== id) {
             throw new Error('The file belongs to another computer')
           }
+          await apply(id, file.changes, result)
+          // Only now that all of its changes are in.
           transaction(() => {
-            apply(id, file.changes, result)
             markRead.run(id, name)
             if (file.deviceName) {
               writeName.run(id, file.deviceName)
@@ -632,96 +713,112 @@ export function createSyncEngine(options: SyncEngineOptions): SyncEngine {
 
   return {
     async run(root, options = {}) {
-      const { key, remove, rewrite } = options
-      if (remove && (!isComputerId(remove.id) || remove.id === own)) {
-        throw new Error('That device cannot be removed')
+      if (!waitForDisk) {
+        return merge(root, options)
       }
-      const folder = join(root, own)
-      await mkdir(folder, { recursive: true })
-      const found = await look(root, options.listed)
-      const result: SyncResult = {
-        sent: 0,
-        received: 0,
-        computers: found.length,
-        unreadable: 0,
-        changedKeys: {},
-        devices: [],
-        encrypted: found.some(({ names }) => names.some(isEncryptedName)),
-        toDelete: {}
+      // One wait before an own file is written and one at the end take the place of one after every
+      // portion. The last comes before any file of another computer is deleted. When a wait fails,
+      // the run fails too.
+      db.exec('PRAGMA synchronous = NORMAL')
+      try {
+        return await merge(root, options)
+      } finally {
+        db.exec('PRAGMA synchronous = FULL')
+        await waitForDisk()
       }
-      if (key && options.checkCode) {
-        await confirmCode(root, key, found)
-      }
-      let unknown = new Map<string, string[]>()
-      const notice = key && await noticeAbout(root, key, found)
-      if (notice) {
-        result.notice = notice
-        result.stopped = 'notice'
-      } else if (!key && !(rewrite?.kind === 'off' && rewrite.ready)) {
-        const reason = await stopReadable(root, options, found)
-        unknown = reason.unknown
-        const others = [...unknown.keys()].some((id) => id !== remove?.id)
-        if (reason.code) {
-          result.stopped = 'code'
-        } else if (others) {
-          result.stopped = 'unread'
-        }
-      }
-      if (result.stopped || options.lookOnly) {
-        for (const device of found) {
-          const damaged = unknown.get(device.id)?.length ?? 0
-          result.unreadable += damaged
-          await show(root, device, options, damaged, result)
-        }
-        const given = remove && unknown.get(remove.id)
-        if (result.stopped === 'unread' && remove && given) {
-          // Another device has damaged files too, so nothing is sent. Those of this one are cleared
-          // all the same, or neither device could ever be removed.
-          if (!remove.evenUnread) {
-            throw unreadError(given.length)
-          }
-          delete result.stopped
-          result.deleteOnly = true
-          result.toDelete[remove.id] = given
-          const { names = [] } = found.find(({ id }) => id === remove.id) ?? {}
-          result.devices = result.devices.filter(({ id }) => id !== remove.id || given.length < names.length)
-            .map((device) => device.id === remove.id ? { ...device, unread: 0 } : device)
-          if (given.length === names.length) {
-            // Its records are in no file any more, so they go out with this computer's next ones.
-            forgetWriter.run(remove.id)
-            forgetDevice.run(remove.id)
-          }
-        }
-        return result
-      }
+    }
+  }
 
-      const missing: string[] = []
+  async function merge(root: string, options: SyncRunOptions): Promise<SyncResult> {
+    const { key, remove, rewrite } = options
+    if (remove && (!isComputerId(remove.id) || remove.id === own)) {
+      throw new Error('That device cannot be removed')
+    }
+    const folder = join(root, own)
+    await mkdir(folder, { recursive: true })
+    const found = await look(root, options.listed)
+    const result: SyncResult = {
+      sent: 0,
+      received: 0,
+      computers: found.length,
+      unreadable: 0,
+      changedKeys: {},
+      devices: [],
+      encrypted: found.some(({ names }) => names.some(isEncryptedName)),
+      toDelete: {}
+    }
+    if (key && options.checkCode) {
+      await confirmCode(root, key, found)
+    }
+    let unknown = new Map<string, string[]>()
+    const notice = key && await noticeAbout(root, key, found)
+    if (notice) {
+      result.notice = notice
+      result.stopped = 'notice'
+    } else if (!key && !(rewrite?.kind === 'off' && rewrite.ready)) {
+      const reason = await stopReadable(root, options, found)
+      unknown = reason.unknown
+      const others = [...unknown.keys()].some((id) => id !== remove?.id)
+      if (reason.code) {
+        result.stopped = 'code'
+      } else if (others) {
+        result.stopped = 'unread'
+      }
+    }
+    if (result.stopped || options.lookOnly) {
       for (const device of found) {
-        if (await receive(root, device, options, result) > 0) {
-          missing.push(deviceRow(device.id)?.name ?? NAMELESS_DEVICE)
-        }
+        const damaged = unknown.get(device.id)?.length ?? 0
+        result.unreadable += damaged
+        await show(root, device, options, damaged, result)
       }
-      if (rewrite) {
-        if (rewrite.ready && missing.length > 0 && !rewrite.evenUnread) {
-          return { ...result, stopped: 'unread', stoppedBy: missing, toDelete: {} }
+      const given = remove && unknown.get(remove.id)
+      if (result.stopped === 'unread' && remove && given) {
+        // Another device has damaged files too, so nothing is sent. Those of this one are cleared
+        // all the same, or neither device could ever be removed.
+        if (!remove.evenUnread) {
+          throw unreadError(given.length)
         }
-        if (remove) {
-          removeDevice(remove, found, result)
+        delete result.stopped
+        result.deleteOnly = true
+        result.toDelete[remove.id] = given
+        const { names = [] } = found.find(({ id }) => id === remove.id) ?? {}
+        result.devices = result.devices.filter(({ id }) => id !== remove.id || given.length < names.length)
+          .map((device) => device.id === remove.id ? { ...device, unread: 0 } : device)
+        if (given.length === names.length) {
+          // Its records are in no file any more, so they go out with this computer's next ones.
+          forgetWriter.run(remove.id)
+          forgetDevice.run(remove.id)
         }
-        await rewrite.ready?.(result.toDelete)
-        result.sent = await sendAll(folder, options, rewrite.kind)
-      } else {
-        if (remove) {
-          removeDevice(remove, found, result)
-        }
-        result.sent = await send(folder, options)
-      }
-      rememberWaiting(found, result)
-      if (remove) {
-        result.devices = result.devices.filter(({ id }) => id !== remove.id)
-        forgetDevice.run(remove.id)
       }
       return result
     }
+
+    const missing: string[] = []
+    for (const device of found) {
+      if (await receive(root, device, options, result) > 0) {
+        missing.push(deviceRow(device.id)?.name ?? NAMELESS_DEVICE)
+      }
+    }
+    if (rewrite) {
+      if (rewrite.ready && missing.length > 0 && !rewrite.evenUnread) {
+        return { ...result, stopped: 'unread', stoppedBy: missing, toDelete: {} }
+      }
+      if (remove) {
+        removeDevice(remove, found, result)
+      }
+      await rewrite.ready?.(result.toDelete)
+      result.sent = await sendAll(folder, options, rewrite.kind)
+    } else {
+      if (remove) {
+        removeDevice(remove, found, result)
+      }
+      result.sent = await send(folder, options)
+    }
+    rememberWaiting(found, result)
+    if (remove) {
+      result.devices = result.devices.filter(({ id }) => id !== remove.id)
+      forgetDevice.run(remove.id)
+    }
+    return result
   }
 }

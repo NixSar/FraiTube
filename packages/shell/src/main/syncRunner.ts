@@ -23,8 +23,11 @@ export interface SyncRunnerOptions {
   sync(options: SyncRunOptions): Promise<SyncResult | undefined>
   /** Told whenever the status changes. */
   announceStatus(status: SyncStatus): void
-  /** Told what a merge changed: the changed keys of each table. */
-  announceChanges(changedKeys: SyncResult['changedKeys']): void
+  /**
+   * Told what a merge changed: the changed keys of each table. Unless all files could be read, a record
+   * that is missing may be in one of the others, so nothing may be taken as gone.
+   */
+  announceChanges(changedKeys: SyncResult['changedKeys'], allRead: boolean): void
   now?: () => number
 }
 
@@ -112,8 +115,10 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
   const keys = new Map<string, SyncKey>()
   /** True when encryption is on and the code cannot be read. It may be readable again later, so this is not saved. */
   let codeMissing = false
-  const state: Omit<SyncStatus, 'mode' | 'encryption' | 'asked'> = {
-    running: false, sent: 0, received: 0, computers: 0, unreadable: 0, devices: [], mayContinue: false, stoppedBy: []
+  /** Changes of the encryption asked for and not done yet, also one that waits for a sync to end. */
+  let changes = 0
+  const state: Omit<SyncStatus, 'mode' | 'encryption' | 'asked' | 'changing'> = {
+    running: false, sent: 0, received: 0, computers: 0, unreadable: 0, devices: [], mayContinue: false, unfinished: false, stoppedBy: []
   }
 
   const read = (key: string): string => String(settings.get(key) ?? '')
@@ -138,7 +143,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
   }
 
   function currentStatus(): SyncStatus {
-    return { ...state, mode: currentMode(), encryption: encryption(), asked: settings.get(SyncSettingKey.encryptAsked) === true }
+    return { ...state, mode: currentMode(), encryption: encryption(), asked: settings.get(SyncSettingKey.encryptAsked) === true, changing: changes > 0 }
   }
 
   async function makeKey(code: string): Promise<SyncKey> {
@@ -151,9 +156,15 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
     return code === undefined ? undefined : makeKey(code)
   }
 
+  /** Turning encryption off is not told: the device then syncs readable files already. */
+  function noteUnfinished({ unfinished }: Saved): void {
+    state.unfinished = unfinished !== undefined && unfinished !== 'off'
+  }
+
   /** What is saved, with the setting put right when the app ended between saving the two. */
   async function load(): Promise<Saved> {
     const saved = parseSaved(await codeStore.get())
+    noteUnfinished(saved)
     if (saved.unfinished) {
       setEncryption(saved.unfinished === 'off' ? 'off' : 'on')
     }
@@ -163,6 +174,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
 
   async function store(saved: Saved): Promise<void> {
     await codeStore.set(JSON.stringify(saved))
+    noteUnfinished(saved)
   }
 
   /** The sync place the running piece of work began with, and the one synced with last. */
@@ -183,7 +195,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
     if (result) {
       const { sent, received, computers, unreadable, devices } = result
       Object.assign(state, { sent, received, computers, unreadable, devices, stoppedBy: result.stoppedBy ?? [] })
-      options.announceChanges(result.changedKeys)
+      options.announceChanges(result.changedKeys, unreadable === 0 && devices.every(({ unread }) => unread === 0))
     }
     return result
   }
@@ -322,6 +334,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
     state.running = true
     // The message of the last sync goes as soon as a new one starts, so an error already fixed is not shown again.
     state.lastError = undefined
+    state.changeError = undefined
     state.stoppedBy = []
     began = { place: syncPlace(currentMode(), read), last: read(SyncSettingKey.place) }
     options.announceStatus(currentStatus())
@@ -356,6 +369,21 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
     return currentStatus()
   }
 
+  /** The same for a change of the encryption. The status tells it at once, before a running sync has ended. */
+  function change(work: () => Promise<void>): Promise<SyncStatus> {
+    changes++
+    if (running) {
+      options.announceStatus(currentStatus())
+    }
+    // No longer counted before the end is announced, so the question is back at once when it failed.
+    return act(() => work().catch((error: unknown) => {
+      state.changeError = error instanceof Error ? error.message : String(error)
+      throw error
+    }).finally(() => {
+      changes--
+    }))
+  }
+
   return {
     status: currentStatus,
     run,
@@ -363,7 +391,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       const minutes = Number(settings.get(SyncSettingKey.interval))
       return options.isOn() && (lastAttemptAt === undefined || now() - lastAttemptAt >= minutes * 60_000)
     },
-    turnOn: (evenUnread) => act(async () => {
+    turnOn: (evenUnread) => change(async () => {
       const saved = await settled()
       const before = encryption()
       if (before === 'on' || before === 'waiting') {
@@ -376,7 +404,7 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       }
       await rewrite('on', { code: newSyncCode(), ...(saved.old ? { old: saved.old } : {}) }, evenUnread)
     }),
-    turnOff: (evenUnread) => act(async () => {
+    turnOff: (evenUnread) => change(async () => {
       const saved = await settled()
       const before = encryption()
       if (before === 'off') {
@@ -403,19 +431,21 @@ export function createSyncRunner(options: SyncRunnerOptions): SyncRunner {
       const old = saved.code ?? saved.old
       await rewrite('off', old ? { old } : {}, evenUnread)
     }),
-    enterCode: (text) => act(async () => {
+    async enterCode(text) {
       const code = readSyncCode(text)
       if (code === undefined) {
         throw new Error('A sync code has 16 letters and digits')
       }
-      await settled()
-      const { notice } = await mustSync({ key: await makeKey(code), checkCode: true, lookOnly: true })
-      if (notice) {
-        throw new Error(notice === 'newCode' ? 'This code was replaced by a newer one' : 'Encryption was turned off on another device, so this code is no longer used')
-      }
-      await rewrite('join', { code }, false)
-    }),
-    newCode: (evenUnread = false) => act(async () => {
+      return change(async () => {
+        await settled()
+        const { notice } = await mustSync({ key: await makeKey(code), checkCode: true, lookOnly: true })
+        if (notice) {
+          throw new Error(notice === 'newCode' ? 'This code was replaced by a newer one' : 'Encryption was turned off on another device, so this code is no longer used')
+        }
+        await rewrite('join', { code }, false)
+      })
+    },
+    newCode: (evenUnread = false) => change(async () => {
       const saved = await settled()
       const before = encryption()
       if (before === 'ask' || before === 'off') {

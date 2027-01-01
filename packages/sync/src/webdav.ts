@@ -249,7 +249,7 @@ export async function pullFromWebdav(remote: WebdavRemote, staging: string, ownI
         continue
       }
       // A cut-off or damaged download is dropped, so the next run fetches it again.
-      if (!isWholeSyncFile(name, data)) {
+      if (!await isWholeSyncFile(name, data)) {
         continue
       }
       // Written under another name first, so the engine never reads half a file.

@@ -9,6 +9,8 @@
 - The Sync settings list your other devices, and one you no longer use can be removed.
 - "Make a new code" replaces the code, for example after losing a phone.
 - FraiTube deletes its old readable sync files. Copies in the provider's trash or version history have to be deleted there.
+- FraiTube no longer freezes while it syncs a long history, above all on Android.
+- A playlist no longer loses its videos when one of the sync files cannot be read.
 - Android: FraiTube asks for the camera when you press "Scan" to read a sync code.
 
 ## 1.4.0 - 2026-12-31

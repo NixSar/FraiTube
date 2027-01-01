@@ -16,33 +16,33 @@ const file: SyncFile = {
 }
 
 describe('sync file format', () => {
-  it('is gzip-compressed JSON that reads back the same', () => {
-    const encoded = encodeSyncFile(file)
+  it('is gzip-compressed JSON that reads back the same', async () => {
+    const encoded = await encodeSyncFile(file)
     expect(encoded[0]).toBe(0x1f)
     expect(encoded[1]).toBe(0x8b)
-    expect(decodeSyncFile(encoded)).toEqual(file)
+    expect(await decodeSyncFile(encoded)).toEqual(file)
   })
 
-  it('refuses files that are not FraiTube sync files', () => {
-    expect(() => decodeSyncFile(Buffer.from('plain text'))).toThrow()
-    expect(() => decodeSyncFile(gzipSync(JSON.stringify({ ...file, format: 'other' })))).toThrow('Not a FraiTube sync file')
-    expect(() => decodeSyncFile(gzipSync(JSON.stringify({ ...file, computerId: 'x' })))).toThrow('Not a FraiTube sync file')
+  it('refuses files that are not FraiTube sync files', async () => {
+    await expect(decodeSyncFile(Buffer.from('plain text'))).rejects.toThrow()
+    await expect(decodeSyncFile(gzipSync(JSON.stringify({ ...file, format: 'other' })))).rejects.toThrow('Not a FraiTube sync file')
+    await expect(decodeSyncFile(gzipSync(JSON.stringify({ ...file, computerId: 'x' })))).rejects.toThrow('Not a FraiTube sync file')
     const badTable = { ...file, changes: [{ ...file.changes[0], table: 'Drop Table' }] }
-    expect(() => decodeSyncFile(gzipSync(JSON.stringify(badTable)))).toThrow('Not a FraiTube sync file')
+    await expect(decodeSyncFile(gzipSync(JSON.stringify(badTable)))).rejects.toThrow('Not a FraiTube sync file')
     const removedWithData = { ...file, changes: [{ ...file.changes[1], data: '{}' }] }
-    expect(() => decodeSyncFile(gzipSync(JSON.stringify(removedWithData)))).toThrow('Not a FraiTube sync file')
+    await expect(decodeSyncFile(gzipSync(JSON.stringify(removedWithData)))).rejects.toThrow('Not a FraiTube sync file')
   })
 
-  it('refuses a change whose data is not JSON, and one from more than a day ahead', () => {
+  it('refuses a change whose data is not JSON, and one from more than a day ahead', async () => {
     const now = 1_800_000_000_000
     const day = 24 * 60 * 60 * 1000
     const withChange = (change: object): Buffer => gzipSync(JSON.stringify({ ...file, changes: [{ ...file.changes[0], ...change }] }))
 
-    expect(() => decodeSyncFile(withChange({ data: '{' }), now)).toThrow('Not a FraiTube sync file')
-    expect(() => decodeSyncFile(withChange({ changedAt: now + day + 1 }), now)).toThrow('Not a FraiTube sync file')
-    expect(() => decodeSyncFile(withChange({ changedAt: Number.MAX_SAFE_INTEGER }), now)).toThrow('Not a FraiTube sync file')
+    await expect(decodeSyncFile(withChange({ data: '{' }), now)).rejects.toThrow('Not a FraiTube sync file')
+    await expect(decodeSyncFile(withChange({ changedAt: now + day + 1 }), now)).rejects.toThrow('Not a FraiTube sync file')
+    await expect(decodeSyncFile(withChange({ changedAt: Number.MAX_SAFE_INTEGER }), now)).rejects.toThrow('Not a FraiTube sync file')
     // A clock that runs some hours ahead is still taken.
-    expect(decodeSyncFile(withChange({ changedAt: now + day }), now).changes).toHaveLength(1)
+    expect((await decodeSyncFile(withChange({ changedAt: now + day }), now)).changes).toHaveLength(1)
   })
 
   it('names files so they sort in the order they were written', () => {

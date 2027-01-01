@@ -6,6 +6,7 @@ import type { SyncDevice } from '@fraitube/sync/types'
 import { timeAgo } from '@fraitube/subscriptions'
 import { deviceNote, ENCRYPTION_PART_ID, removalWarning, unreadWarning, waitingText } from '../../../shared/syncEncryption'
 import type { SyncStatus } from '../../../shared/syncSettings'
+import BusySpinner from '../../components/BusySpinner.vue'
 import ConfirmDialog from '../../components/ConfirmDialog.vue'
 import { drawQr } from './qrDraw'
 
@@ -33,6 +34,8 @@ const newCodeDialog = useTemplateRef<InstanceType<typeof ConfirmDialog>>('newCod
 const removeDialog = useTemplateRef<InstanceType<typeof ConfirmDialog>>('removeDialog')
 
 const encryption = computed(() => props.status.encryption)
+/** What the last button failed with, or a change that failed after this page was left. */
+const shownError = computed(() => error.value || (props.status.changeError ?? ''))
 const hasCode = computed(() => encryption.value === 'on' && code.value !== '')
 /** Another device's code can be entered while waiting for it, and when two devices ended up with different ones. */
 const takesCode = computed(() => encryption.value === 'waiting' ||
@@ -133,7 +136,15 @@ watch(() => route.query.part, (part) => {
     class="encryption"
   >
     <h3>Encryption</h3>
-    <template v-if="encryption === 'ask' || encryption === 'off'">
+    <p
+      v-if="status.changing"
+      class="changing"
+      role="status"
+    >
+      <BusySpinner />
+      Setting up encryption
+    </p>
+    <template v-if="!status.changing && (encryption === 'ask' || encryption === 'off')">
       <p v-if="encryption === 'ask'">
         Encrypt your sync data? Nothing is sent until you choose. Without encryption, the storage provider can read it.
       </p>
@@ -147,7 +158,7 @@ watch(() => route.query.part, (part) => {
           :disabled="working"
           @click="onDialog?.open()"
         >
-          {{ working ? 'Working' : encryption === 'ask' ? 'Encrypt' : 'Turn on' }}
+          {{ encryption === 'ask' ? 'Encrypt' : 'Turn on' }}
         </button>
         <button
           v-if="encryption === 'ask'"
@@ -160,7 +171,7 @@ watch(() => route.query.part, (part) => {
       </div>
     </template>
 
-    <template v-if="takesCode">
+    <template v-if="!status.changing && takesCode">
       <p>
         {{ encryption === 'waiting' ? waitingText(status) : 'Two of your devices use different codes. Enter the code of one on the other.' }}
       </p>
@@ -183,7 +194,7 @@ watch(() => route.query.part, (part) => {
           class="main"
           :disabled="working || typed.trim() === ''"
         >
-          {{ working ? 'Checking' : 'Use this code' }}
+          Use this code
         </button>
         <button
           v-if="canScan"
@@ -196,7 +207,7 @@ watch(() => route.query.part, (part) => {
       </form>
     </template>
     <div
-      v-if="encryption === 'waiting'"
+      v-if="!status.changing && encryption === 'waiting'"
       class="row"
     >
       <button
@@ -216,7 +227,7 @@ watch(() => route.query.part, (part) => {
       </button>
     </div>
 
-    <template v-if="hasCode">
+    <template v-if="!status.changing && hasCode">
       <p>
         Your sync data is encrypted. Enter this code on your other devices, or scan it with FraiTube on your phone.
       </p>
@@ -275,11 +286,11 @@ watch(() => route.query.part, (part) => {
       </div>
     </template>
     <p
-      v-if="error"
+      v-if="shownError"
       class="error"
       role="alert"
     >
-      {{ error }}
+      {{ shownError }}
     </p>
 
     <template v-if="status.devices.length > 0">
@@ -369,6 +380,12 @@ h3 {
 
 p {
   margin: 0 0 8px;
+}
+
+.changing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .row {

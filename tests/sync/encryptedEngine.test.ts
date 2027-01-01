@@ -89,7 +89,7 @@ function plant(root: string, name: string, content: Uint8Array | string, id = ST
   writeFileSync(join(root, id, name), content)
 }
 
-function readable(id: string, time: number, itemKey: string): Uint8Array {
+function readable(id: string, time: number, itemKey: string): Promise<Uint8Array> {
   return encodeSyncFile({
     format: 'fraitube-sync', version: 1, computerId: id, createdAt: time,
     changes: [{ table: 'items', key: itemKey, data: '1', changedAt: time, removed: false }]
@@ -130,7 +130,7 @@ describe('sync with a code', () => {
 
   it('deletes readable files of other devices unread and says whose they are, also after they are gone', async () => {
     const { root, devices: [a] } = place('refuse', 1)
-    plant(root, syncFileName(2000, 0), readable(STRANGER, 2000, 'planted'))
+    plant(root, syncFileName(2000, 0), await readable(STRANGER, 2000, 'planted'))
     const expected = [{ id: STRANGER, state: 'waiting', lastAt: 2000 }]
     expect(await run(root, a!, { key })).toMatchObject({ received: 0, unreadable: 0, devices: expected })
     expect(all(root, STRANGER)).toEqual([])
@@ -348,7 +348,7 @@ describe('entering the code', () => {
     await run(root, a!, turnOn())
     b!.setTime(2000)
     b!.storage.records('items').put('meanwhile', 1)
-    plant(root, syncFileName(2000, 0), readable(STRANGER, 2000, 'planted'))
+    plant(root, syncFileName(2000, 0), await readable(STRANGER, 2000, 'planted'))
     await run(root, b!, join_())
     expect(files(root, b!)).toEqual([syncFileName(2000, 0, true)])
     await run(root, a!, { key })
@@ -386,7 +386,7 @@ describe('turning encryption off', () => {
 
   it('leaves files that are readable already alone, for the next sync to read', async () => {
     const { root, a } = await encrypted('off-readable')
-    plant(root, syncFileName(900, 0), readable(STRANGER, 900, 'already'))
+    plant(root, syncFileName(900, 0), await readable(STRANGER, 900, 'already'))
     await run(root, a, turnOff())
     expect(all(root, STRANGER)).toHaveLength(1)
     await run(root, a, { oldKey: key })
@@ -642,7 +642,7 @@ describe('removing a device', () => {
     await run(root, a, turnOff())
     a.setTime(6000)
     plant(root, syncFileName(1, 0, true), 'damaged')
-    plant(root, syncFileName(2, 0), readable(STRANGER, 2, 'healthy'))
+    plant(root, syncFileName(2, 0), await readable(STRANGER, 2, 'healthy'))
     plant(root, syncFileName(1, 0, true), 'damaged', '00000000-0000-4000-8000-000000000002')
     const result = await run(root, a, { oldKey: key, remove: { id: STRANGER, evenUnread: true } })
     expect(result.devices.find(({ id }) => id === STRANGER)).toMatchObject({ unread: 0 })
@@ -663,7 +663,7 @@ describe('removing a device', () => {
 
   it('no longer shows a device whose files were deleted before', async () => {
     const { root, devices: [a] } = place('remove-waiting', 1)
-    plant(root, syncFileName(2000, 0), readable(STRANGER, 2000, 'planted'))
+    plant(root, syncFileName(2000, 0), await readable(STRANGER, 2000, 'planted'))
     await run(root, a!, { key })
     expect(await run(root, a!, { key, remove: { id: STRANGER, evenUnread: false } })).toMatchObject({ devices: [] })
     expect(await run(root, a!, { key })).toMatchObject({ devices: [] })
@@ -680,6 +680,6 @@ describe('removing a device', () => {
 it('without a code writes files as before, without a device name', async () => {
   const { root, devices: [a] } = place('plain', 1)
   await run(root, a!, { deviceName: 'Desk' })
-  const file = decodeSyncFile(readFileSync(join(root, a!.storage.computerId, files(root, a!)[0]!)))
+  const file = await decodeSyncFile(readFileSync(join(root, a!.storage.computerId, files(root, a!)[0]!)))
   expect(file.deviceName).toBeUndefined()
 })

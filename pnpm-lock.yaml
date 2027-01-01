@@ -204,10 +204,6 @@ importers:
         version: 3.3.14(typescript@6.0.3)
 
   packages/android-web:
-    dependencies:
-      fflate:
-        specifier: 0.8.2
-        version: 0.8.2
     devDependencies:
       '@fraitube/app-api':
         specifier: workspace:*

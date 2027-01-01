@@ -1,7 +1,14 @@
 import { gunzipSync as nodeGunzip, gzipSync as nodeGzip } from 'node:zlib'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { join } from '../../packages/android-web/src/shims/path'
-import { gunzipSync, gzipSync } from '../../packages/android-web/src/shims/zlib'
+import { gunzip, gzip } from '../../packages/android-web/src/shims/zlib'
+
+const pack = (data: string): Promise<Uint8Array> => new Promise((resolve, reject) => {
+  gzip(data, (error, result) => error ? reject(error) : resolve(result))
+})
+const unpack = (data: Uint8Array, maxOutputLength?: number): Promise<Uint8Array> => new Promise((resolve, reject) => {
+  gunzip(data, maxOutputLength === undefined ? {} : { maxOutputLength }, (error, result) => error ? reject(error) : resolve(result))
+})
 
 /** A stand-in for the Android side's sync folder, held in memory. */
 const stored = new Map<string, string | null>()
@@ -52,17 +59,18 @@ describe('the path stand-in', () => {
 })
 
 describe('the gzip stand-in', () => {
-  it('packs what Node unpacks, and unpacks what Node packs', () => {
+  it('packs what Node unpacks, and unpacks what Node packs', async () => {
     const text = JSON.stringify({ format: 'fraitube-sync', changes: ['ž', 'č'] })
-    expect(nodeGunzip(gzipSync(text)).toString('utf8')).toBe(text)
-    expect(gunzipSync(new Uint8Array(nodeGzip(text))).toString()).toBe(text)
+    expect(nodeGunzip(await pack(text)).toString('utf8')).toBe(text)
+    expect(new TextDecoder().decode(await unpack(new Uint8Array(nodeGzip(text))))).toBe(text)
   })
 
-  it('refuses data that unpacks to more than the limit, and data that is not gzip', () => {
-    const packed = gzipSync('x'.repeat(5000))
-    expect(() => gunzipSync(packed, { maxOutputLength: 1000 })).toThrow('larger than allowed')
-    expect(gunzipSync(packed, { maxOutputLength: 5000 })).toHaveLength(5000)
-    expect(() => gunzipSync(new Uint8Array([1, 2, 3]))).toThrow()
+  it('refuses data that unpacks to more than the limit, and data that is damaged or not gzip', async () => {
+    const packed = await pack('x'.repeat(5000))
+    await expect(unpack(packed, 1000)).rejects.toThrow('larger than allowed')
+    expect(await unpack(packed, 5000)).toHaveLength(5000)
+    await expect(unpack(new Uint8Array([1, 2, 3]))).rejects.toThrow()
+    await expect(unpack(packed.slice(0, -4))).rejects.toThrow()
   })
 })
 

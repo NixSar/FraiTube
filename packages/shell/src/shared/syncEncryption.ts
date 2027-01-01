@@ -12,13 +12,18 @@ export const ENCRYPTION_PART_ID = 'sync-encryption'
  * - `continue`: whether to go on without encryption, which was turned off elsewhere.
  * - `choose`: whether to encrypt, on a device that sends nothing until that is answered.
  * - `offer`: the same on one that already syncs, until it is answered, also with "Not now".
+ * - `unfinished`: nothing; it tells that a change was cut off and goes on with the next sync.
+ * Nothing is asked while the answer is being carried out. When that fails, the question is back.
  */
-export function encryptionBanner(status: SyncStatus | undefined, syncOn: boolean, asked: boolean): 'code' | 'continue' | 'choose' | 'offer' | undefined {
-  if (!status || !syncOn) {
+export function encryptionBanner(status: SyncStatus | undefined, syncOn: boolean, asked: boolean): 'code' | 'continue' | 'choose' | 'offer' | 'unfinished' | undefined {
+  if (!status || !syncOn || status.changing) {
     return undefined
   }
   if (status.encryption === 'waiting') {
     return status.mayContinue && status.notice === 'off' ? 'continue' : 'code'
+  }
+  if (status.encryption === 'on' && status.unfinished) {
+    return 'unfinished'
   }
   if (status.encryption === 'on' || status.lastSyncAt === undefined || status.lastError !== undefined) {
     return undefined

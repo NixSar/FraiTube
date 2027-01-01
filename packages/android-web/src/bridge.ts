@@ -255,7 +255,7 @@ export function createBridge(): FraiTubeBridge {
       }
       syncStatusChanged.announce(status)
     },
-    announceChanges(changedKeys) {
+    announceChanges(changedKeys, allRead) {
       for (const key of changedKeys['settings'] ?? []) {
         // The setting about a second window stays off on a phone, whatever value syncs in, and the
         // phone's update check on start keeps its own value.
@@ -280,7 +280,9 @@ export function createBridge(): FraiTubeBridge {
         favoritesChanged.announce()
       }
       if (changedKeys['playlists'] || changedKeys['playlist_items']) {
-        playlists.tidy()
+        if (allRead) {
+          playlists.tidy()
+        }
         playlistsChanged.announce()
       }
       if (changedKeys['search_history']) {

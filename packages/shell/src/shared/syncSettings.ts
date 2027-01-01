@@ -146,6 +146,12 @@ export interface SyncStatus {
   mayContinue: boolean
   /** While waiting: what another device tells about the code this one had. */
   notice?: SyncNotice
+  /** True from the moment the user asked to change the encryption or entered a code until that is done or failed. */
+  changing: boolean
+  /** Why the last such change failed, until the next sync or change. */
+  changeError?: string
+  /** True while a change that had begun to encrypt is not finished yet. The next sync finishes it. */
+  unfinished: boolean
   /** The devices whose files could not be read, which stopped turning encryption on or off. Empty when nothing did. */
   stoppedBy: string[]
   /** The other devices with files at the sync place. */

@@ -1,5 +1,6 @@
-import { gunzipSync, gzipSync } from 'node:zlib'
+import { gunzip, gzip } from 'node:zlib'
 import { isSafeName } from '@fraitube/storage'
+import { pause } from './pause'
 import type { SyncChange, SyncFile } from './types'
 
 /** The folder inside the sync location that holds one folder per computer. */
@@ -65,23 +66,36 @@ export function syncFileTime(name: string): number {
   return Number(name.slice(0, 15))
 }
 
+/** Changes looked at before everything else gets a turn. */
+const CHECKED_AT_ONCE = 500
+
+/** Unpacks a readable file's bytes outside this thread. Fails when they are damaged or unpack to too much. */
+function unpack(content: Uint8Array): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    gunzip(content, { maxOutputLength: MAX_SYNC_FILE_BYTES }, (error, unpacked) => error ? reject(error) : resolve(unpacked))
+  })
+}
+
 /** True when a copied file is whole, which can be told of an encrypted one without its code. */
-export function isWholeSyncFile(name: string, content: Uint8Array): boolean {
+export async function isWholeSyncFile(name: string, content: Uint8Array): Promise<boolean> {
   if (isEncryptedName(name) || isNoticeName(name)) {
     return content.length > ENCRYPTED_HEADER_BYTES &&
       new TextDecoder().decode(content.subarray(0, ENCRYPTED_MAGIC.length)) === ENCRYPTED_MAGIC &&
       new DataView(content.buffer, content.byteOffset, content.byteLength).getUint32(ENCRYPTED_LENGTH_AT) === content.length - ENCRYPTED_HEADER_BYTES
   }
   try {
-    gunzipSync(content, { maxOutputLength: MAX_SYNC_FILE_BYTES })
+    await unpack(content)
     return true
   } catch {
     return false
   }
 }
 
-export function encodeSyncFile(file: SyncFile): Buffer {
-  return gzipSync(JSON.stringify(file))
+/** Packs a sync file outside this thread. */
+export function encodeSyncFile(file: SyncFile): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    gzip(JSON.stringify(file), (error, packed) => error ? reject(error) : resolve(packed))
+  })
 }
 
 /** How far ahead of this computer's clock a change's time may lie: room for clocks that differ. */
@@ -114,13 +128,25 @@ function isChange(value: unknown, latest: number): value is SyncChange {
     (change.removed ? change.data === null : typeof change.data === 'string' && isJson(change.data))
 }
 
-/** Reads a sync file. Throws for a file that is not a valid sync file. */
-export function decodeSyncFile(content: Uint8Array, now: number = Date.now()): SyncFile {
+async function areChanges(values: readonly unknown[], latest: number): Promise<boolean> {
+  for (let start = 0; start < values.length; start += CHECKED_AT_ONCE) {
+    if (start > 0) {
+      await pause()
+    }
+    if (!values.slice(start, start + CHECKED_AT_ONCE).every((value) => isChange(value, latest))) {
+      return false
+    }
+  }
+  return true
+}
+
+/** Reads a sync file. Fails for a file that is not a valid sync file. */
+export async function decodeSyncFile(content: Uint8Array, now: number = Date.now()): Promise<SyncFile> {
   const latest = now + MAX_AHEAD_MS
   if (content.length > MAX_SYNC_FILE_BYTES) {
     throw new Error('The sync file is too large')
   }
-  const data = JSON.parse(gunzipSync(content, { maxOutputLength: MAX_SYNC_FILE_BYTES }).toString('utf8')) as Partial<SyncFile>
+  const data = JSON.parse(new TextDecoder().decode(await unpack(content))) as Partial<SyncFile>
   if (
     data.format !== 'fraitube-sync' ||
     data.version !== 1 ||
@@ -129,7 +155,7 @@ export function decodeSyncFile(content: Uint8Array, now: number = Date.now()): S
     (data.deviceName !== undefined && (typeof data.deviceName !== 'string' || data.deviceName.length > MAX_DEVICE_NAME_LENGTH)) ||
     (data.notice !== undefined && data.notice !== 'off' && data.notice !== 'newCode') ||
     !Array.isArray(data.changes) ||
-    !data.changes.every((change) => isChange(change, latest))
+    !await areChanges(data.changes, latest)
   ) {
     throw new Error('Not a FraiTube sync file')
   }

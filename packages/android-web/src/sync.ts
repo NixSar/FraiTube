@@ -23,8 +23,8 @@ export interface SyncServiceOptions {
   pickerOpen(): boolean
   /** Tells the pages that the sync status changed. */
   announceStatus(status: SyncStatus): void
-  /** Tells the pages what a merge changed: the changed keys of each table. */
-  announceChanges(changedKeys: SyncResult['changedKeys']): void
+  /** Tells the pages what a merge changed: the changed keys of each table, and whether all files could be read. */
+  announceChanges(changedKeys: SyncResult['changedKeys'], allRead: boolean): void
   now?: () => number
 }
 

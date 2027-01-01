@@ -119,10 +119,10 @@ describe('names and wholeness of both kinds of file', () => {
 
   it('knows a whole file from a cut-off one without the code', async () => {
     const sealed = await sealSyncFile(file, NAME, key)
-    expect(isWholeSyncFile(NAME, sealed)).toBe(true)
-    expect(isWholeSyncFile(NAME, sealed.slice(0, 100))).toBe(false)
-    expect(isWholeSyncFile(NAME, gzipSync('x'))).toBe(false)
-    expect(isWholeSyncFile(syncFileName(1, 0), encodeSyncFile(file))).toBe(true)
-    expect(isWholeSyncFile(syncFileName(1, 0), sealed)).toBe(false)
+    expect(await isWholeSyncFile(NAME, sealed)).toBe(true)
+    expect(await isWholeSyncFile(NAME, sealed.slice(0, 100))).toBe(false)
+    expect(await isWholeSyncFile(NAME, gzipSync('x'))).toBe(false)
+    expect(await isWholeSyncFile(syncFileName(1, 0), await encodeSyncFile(file))).toBe(true)
+    expect(await isWholeSyncFile(syncFileName(1, 0), sealed)).toBe(false)
   })
 })
